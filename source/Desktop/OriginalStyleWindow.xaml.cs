@@ -5892,7 +5892,11 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         }
         _performanceKey = WpfBackend.StartAcpiKeyMonitor(
             () => Dispatcher.BeginInvoke(new Action(OnPerformanceKeyPressed)),
-            code => Dispatcher.BeginInvoke(new Action(() => OnAcpiBrightnessCode(code))));
+            code => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                MROToolkit.Desktop.Services.TopLapRgbHostService.PublishAcpiKey(code);
+                OnAcpiBrightnessCode(code);
+            })));
         // 性能键的 OSD 走 OsdService，而 OsdService 受 lm_osd_enabled 总开关控制；
         // 这里把开关状态记一行，免得下次只看到“按键无 OSD”却不知道是总开关关着。
         Logger.WriteLine("[perfkey] OSD 总开关 lm_osd_enabled="
@@ -11971,6 +11975,7 @@ return;
     private void KeyboardLightEdit_Click(object sender, RoutedEventArgs e)
     {
         if (EcTakeoverInteraction.PromptIfReadOnly(_wideWindow?.IsVisible == true ? _wideWindow : this)) return;
+        if (MROToolkit.Desktop.Services.TopLapRgbHostService.TryOpenConsoleFromLightingEntry(_wideWindow?.IsVisible == true ? _wideWindow : this)) return;
         if (_backendProbe == null)
         {
             StatusText.Text = WpfStrings.OriginalStyleWindow_xaml_Text_65;

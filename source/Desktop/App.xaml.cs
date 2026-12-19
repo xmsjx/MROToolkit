@@ -371,6 +371,21 @@ public partial class App : Application
         // 后端控制组件的就绪分解：服务键在但载荷缺失时，写失败要给可执行的提示，而不是让人反复点。
         // 门控的本地通道证据：后端声明 Unknown 时，本地 HID/EC 通道可用即视为支持。
         MROToolkit.Desktop.Services.WpfBackend.AttachLocalChannelEvidence();
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(5000);
+                if (!MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected) return;
+                await MROToolkit.Desktop.Services.TopLapRgbHostService.InitializeAsync();
+                if (!MROToolkit.Desktop.Services.TopLapRgbHostService.OwnsKeyboard)
+                    MROToolkit.Desktop.Services.TopLapRgbHostService.RollbackToLegacyKeyboardLighting();
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("[toplaprgb] 启动分流异常：" + ex.GetType().Name + " " + ex.Message);
+            }
+        });
         MROToolkit.Mode.PerfModeRunner.RejectedDetailProvider = () =>
             MROToolkit.Desktop.Services.WpfBackend.GcuPayloadMissing
                 ? "未安装或缺少控制组件（载荷缺失），请重装控制组件后再试"
@@ -526,6 +541,13 @@ public partial class App : Application
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
+        try
+        {
+            MROToolkit.Desktop.Services.TopLapRgbHostService.Shutdown();
+        }
+        catch
+        {
+        }
         HandBackHidKeyboardToFirmware("SessionEnding/关机或重启");
         base.OnSessionEnding(e);
         if (!e.Cancel)
@@ -563,6 +585,13 @@ public partial class App : Application
             return;
         }
         // 用户退出应用时最后再交还 HID 键盘；与 SessionEnding 共用幂等收尾。
+        try
+        {
+            MROToolkit.Desktop.Services.TopLapRgbHostService.Shutdown();
+        }
+        catch
+        {
+        }
         HandBackHidKeyboardToFirmware("App.OnExit");
         // Logo 灯平时只写内存，这里用保存位写回固件，退出后不会回落到单色。
         try
