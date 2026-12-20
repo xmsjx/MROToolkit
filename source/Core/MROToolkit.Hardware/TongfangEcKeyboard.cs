@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace MROToolkit.Hardware;
 
 /// <summary>EC 模式下的键盘灯类型。</summary>
-internal enum GcuEcKeyboardKind
+internal enum TongfangEcKeyboardKind
 {
     None,
     HidPerKey,
@@ -18,9 +18,9 @@ internal enum GcuEcKeyboardKind
 /// 判定顺序：HID 单键 → HID 四分区 → EC 单区（0x766 bit2）→ EC 白光 → 无。
 /// <para>只有 EC 首页启动后（<see cref="MarkActive"/>）才生效；GCU 路由下 <see cref="Active"/> 恒为 false，
 /// 所有调用方都先判 Active，GCU 的键盘灯逻辑不受影响。</para>
-/// <para>HID 单键与 GCU 模式共用 KeyboardRgb 路径（本来就不经过 GCU）。</para>
+/// <para>HID 单键与 TongfangGCU共用 KeyboardRgb 路径（本来就不经过 GCU）。</para>
 /// </summary>
-internal static class GcuEcKeyboard
+internal static class TongfangEcKeyboard
 {
     private const ushort IteVendorId = 0x048D;
     private const ushort FourZoneProductId = 0xCE00;
@@ -33,30 +33,30 @@ internal static class GcuEcKeyboard
 
     private static readonly object Gate = new();
     private static volatile bool _active;
-    private static GcuEcKeyboardKind _kind = GcuEcKeyboardKind.None;
+    private static TongfangEcKeyboardKind _kind = TongfangEcKeyboardKind.None;
 
     /// <summary>EC 首页已接管（GCU 离线）。</summary>
-    internal static bool Active => _active && GcuEcExperimental.Enabled;
+    internal static bool Active => _active && TongfangEcControl.Enabled;
 
-    internal static GcuEcKeyboardKind Kind => _kind;
+    internal static TongfangEcKeyboardKind Kind => _kind;
 
-    internal static bool IsHid => Active && _kind == GcuEcKeyboardKind.HidPerKey;
+    internal static bool IsHid => Active && _kind == TongfangEcKeyboardKind.HidPerKey;
 
     // 声明表点名白光（whiteOnly）的机型：即使按单区探测到 0x766 bit2，也不走单区那套写入。
-    internal static bool IsEcSingleZone => Active && _kind == GcuEcKeyboardKind.EcSingleZone && !EcKeyboardLight.IsWhiteOnly;
+    internal static bool IsEcSingleZone => Active && _kind == TongfangEcKeyboardKind.EcSingleZone && !EcKeyboardLight.IsWhiteOnly;
 
-    internal static bool IsEcWhite => Active && _kind == GcuEcKeyboardKind.EcWhite;
+    internal static bool IsEcWhite => Active && _kind == TongfangEcKeyboardKind.EcWhite;
 
     /// <summary>EC 模式下本程序能控制的键盘（HID 单键 / EC 单区 / EC 白光）。四分区 HID 暂无本地协议。</summary>
     internal static bool HasControllableKeyboard => Active
-        && _kind is GcuEcKeyboardKind.HidPerKey or GcuEcKeyboardKind.EcSingleZone or GcuEcKeyboardKind.EcWhite;
+        && _kind is TongfangEcKeyboardKind.HidPerKey or TongfangEcKeyboardKind.EcSingleZone or TongfangEcKeyboardKind.EcWhite;
 
     /// <summary>键盘类型已探测过（不看 EC 模式开关）⇒ 门控可据此给出确定结论。</summary>
     internal static bool KindProbed => _active;
 
     /// <summary>已探测且本程序能控制键盘灯（不看 EC 模式开关）。</summary>
     internal static bool ControllableProbed => _active
-        && _kind is GcuEcKeyboardKind.HidPerKey or GcuEcKeyboardKind.EcSingleZone or GcuEcKeyboardKind.EcWhite;
+        && _kind is TongfangEcKeyboardKind.HidPerKey or TongfangEcKeyboardKind.EcSingleZone or TongfangEcKeyboardKind.EcWhite;
 
     /// <summary>EC 首页启动时调用一次：探测键盘类型并打开分流。</summary>
     internal static void MarkActive()
@@ -65,10 +65,10 @@ internal static class GcuEcKeyboard
         {
             _kind = Detect(out string detail);
             _active = true;
-            Logger.WriteError("[gcu-ec-kbd] 键盘灯分流 ⇒ " + _kind + "（" + detail + "）");
+            Logger.WriteError("[tongfang-ec-kbd] 键盘灯分流 ⇒ " + _kind + "（" + detail + "）");
         }
         //  EC 模式下顺手把「GCU 又起来了」守护挂上：这个入口每次启动必跑，比 UI 启动分支可靠。
-        try { GcuEcMode.EnsureGuardIfEcMode(); } catch { }
+        try { TongfangControlModeService.EnsureGuardIfEcMode(); } catch { }
         // EC 路由下没有 GCU 报文可等，灯带/Logo 证据只能本地采集一次，之后门控只读缓存。
         IteLightingLocal.PrimeCaches();
     }
@@ -86,7 +86,7 @@ internal static class GcuEcKeyboard
             {
                 return false;
             }
-            int type = hw.CustomizeKeyboardType > 0 ? hw.CustomizeKeyboardType : (hw.Capabilities?.KeyboardType ?? 0);
+            int type = KeyboardFirmwareEffects.EffectiveKeyboardType(hw.Capabilities?.KeyboardType ?? 0);
             if (type <= 0)
             {
                 return false;
@@ -99,13 +99,18 @@ internal static class GcuEcKeyboard
         }
     }
 
-    private static GcuEcKeyboardKind Detect(out string detail)
+    private static TongfangEcKeyboardKind Detect(out string detail)
     {
         bool perKey = false;
         bool fourZone = false;
         List<string> seen = new();
         int kbType = 0;
-        try { MechrevoHw? kbdHw = MROToolkit.Program.hw; kbType = kbdHw == null ? 0 : (kbdHw.CustomizeKeyboardType > 0 ? kbdHw.CustomizeKeyboardType : (kbdHw.Capabilities?.KeyboardType ?? 0)); } catch { }
+        try
+        {
+            MechrevoHw? kbdHw = MROToolkit.Program.hw;
+            kbType = kbdHw == null ? 0 : KeyboardFirmwareEffects.EffectiveKeyboardType(kbdHw.Capabilities?.KeyboardType ?? 0);
+        }
+        catch { }
         string typeText = " · 键盘类型=" + kbType;
         try
         {
@@ -161,12 +166,12 @@ internal static class GcuEcKeyboard
         string forcedNote = "";
         if (forcedKind is "white" or "single" or "four" or "perkey")
         {
-            GcuEcKeyboardKind? forced = forcedKind switch
+            TongfangEcKeyboardKind? forced = forcedKind switch
             {
-                "white" => GcuEcKeyboardKind.EcWhite,
-                "single" => GcuEcKeyboardKind.EcSingleZone,
-                "four" => fourZone ? GcuEcKeyboardKind.HidFourZone : null,
-                _ => perKey ? GcuEcKeyboardKind.HidPerKey : null
+                "white" => TongfangEcKeyboardKind.EcWhite,
+                "single" => TongfangEcKeyboardKind.EcSingleZone,
+                "four" => fourZone ? TongfangEcKeyboardKind.HidFourZone : null,
+                _ => perKey ? TongfangEcKeyboardKind.HidPerKey : null
             };
             if (forced != null)
             {
@@ -175,17 +180,17 @@ internal static class GcuEcKeyboard
             }
             forcedNote = " · 手动纠偏=" + forcedKind + " 被忽略（无对应 HID）";
             Logger.WriteErrorIfChanged("kbd-kind-override-" + forcedKind,
-                "[gcu-ec-kbd] 手动纠偏=" + forcedKind + " 未探测到对应 HID 接口 ⇒ 按实测分流");
+                "[tongfang-ec-kbd] 手动纠偏=" + forcedKind + " 未探测到对应 HID 接口 ⇒ 按实测分流");
         }
         if (perKey)
         {
             detail = hid + typeText + forcedNote;
-            return GcuEcKeyboardKind.HidPerKey;
+            return TongfangEcKeyboardKind.HidPerKey;
         }
         if (fourZone)
         {
             detail = hid + typeText + forcedNote;
-            return GcuEcKeyboardKind.HidFourZone;
+            return TongfangEcKeyboardKind.HidFourZone;
         }
         //  同方收敛：EC 单区只认「0x766 bit2=1 且 能力位没表明“不是单分区键盘”」。
         // 能力位说是单键/其它分区机型时，即使这一位可读也不走 EC 单区 ⇒ 软件轮播只在真·单分区键盘上跑。
@@ -194,17 +199,17 @@ internal static class GcuEcKeyboard
         if (ecSingleBit && !capabilityNotSingle)
         {
             detail = hid + typeText + forcedNote + " · 0x766 bit2=1";
-            return GcuEcKeyboardKind.EcSingleZone;
+            return TongfangEcKeyboardKind.EcSingleZone;
         }
         if (EcKeyboardLight.ReadRegister() >= 0)
         {
             detail = hid + typeText + forcedNote
                 + (capabilityNotSingle ? " · 0x766 bit2=1 但能力位表明非单分区 ⇒ 不按 EC 单区处理" : " · 0x766 bit2=0")
                 + " · 0x78C 可读";
-            return GcuEcKeyboardKind.EcWhite;
+            return TongfangEcKeyboardKind.EcWhite;
         }
         detail = hid + typeText + forcedNote + " · EC 不可读";
-        return GcuEcKeyboardKind.None;
+        return TongfangEcKeyboardKind.None;
     }
 
     /// <summary>读 EC 键盘当前电源状态（仅 EC 单区/白光）。</summary>
@@ -268,7 +273,7 @@ internal static class GcuEcKeyboard
             }
             bool applied = NucKeyboardLighting.Apply(targetEffect, on, on ? light : 0, speed, color, CycleColors(settings));
             bool ok = applied && NucKeyboardLighting.TryReadState(out bool readOn, out _) && readOn == on;
-            Logger.WriteError("[gcu-ec-kbd] EC 单区 effect=" + targetEffect + " on=" + on + " light=" + light
+            Logger.WriteError("[tongfang-ec-kbd] EC 单区 effect=" + targetEffect + " on=" + on + " light=" + light
                 + " speed=" + speed + " ⇒ " + (ok ? "OK" : "回读不一致"));
             return ok;
         }
@@ -329,7 +334,7 @@ internal static class GcuEcKeyboard
         {
             EcTriggerByte.TryApply(EcTriggerByte.Latch, 0);
         }
-        Logger.WriteError("[gcu-ec-kbd] EC 白光 on=" + on + " level=" + level1to2 + " ⇒ " + (ok ? "OK" : "FAIL"));
+        Logger.WriteError("[tongfang-ec-kbd] EC 白光 on=" + on + " level=" + level1to2 + " ⇒ " + (ok ? "OK" : "FAIL"));
         return ok;
     }
 

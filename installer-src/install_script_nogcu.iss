@@ -4,21 +4,21 @@
 
 [Setup]
 AppName=MROToolkit
-AppVerName=MROToolkit 0.1.1alpha7
+AppVerName=MROToolkit 0.1.1alpha9
 AppId={{8F4E2C71-9B3A-4D6E-A1C2-7E5B9D0F3A64}
-AppVersion=0.1.1alpha7
+AppVersion=0.1.1alpha9
 AppPublisher=MROToolkit contributors
 AppCopyright=Copyright (C) 2026 L-Mechrevo contributors. GPL-3.0-only.
 DefaultDirName={autopf}\MROToolkit
 DefaultGroupName=MROToolkit
-OutputBaseFilename=MRT-0.1.1alpha7-setup
+OutputBaseFilename=MRT-0.1.1alpha9-setup
 OutputDir=..\dist\update
 UninstallDisplayIcon={app}\MROToolkit.exe
 SetupIconFile=files\favicon.ico
-VersionInfoVersion=0.1.1.7
-VersionInfoProductVersion=0.1.1.7
-VersionInfoProductTextVersion=0.1.1alpha7
-UninstallDisplayName=MROToolkit 0.1.1alpha7
+VersionInfoVersion=0.1.1.10
+VersionInfoProductVersion=0.1.1.10
+VersionInfoProductTextVersion=0.1.1alpha9
+UninstallDisplayName=MROToolkit 0.1.1alpha9
 Compression=lzma2
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -58,13 +58,31 @@ Source: "files\LICENSE,1.txt"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags:
 Source: "files\Microsoft.Win32.TaskScheduler.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\Microsoft.Windows.SDK.NET.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\MQTTnet.dll"; DestDir: "{app}"; Flags: ignoreversion 
+Source: "files\NAudio.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\NAudio.Asio.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\NAudio.Core.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\NAudio.Midi.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\NAudio.Wasapi.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\NAudio.WinForms.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\NAudio.WinMM.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
 Source: "files\Newtonsoft.Json.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\NvAPIWrapper.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\Probe.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\RAMSPDToolkit-NDD.dll"; DestDir: "{app}"; Flags: ignoreversion 
+Source: "files\SharpGen.Runtime.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\SharpGen.Runtime.COM.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
 Source: "files\System.Management.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\THIRD_PARTY_NOTICES,1.txt"; DestDir: "{app}"; DestName: "THIRD_PARTY_NOTICES.txt"; Flags: ignoreversion 
+Source: "files\TopLapRgb.Core.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\TopLapRgb.Drivers.Tongfang.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\TopLapRgb.Host.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\TopLapRgb.Platform.Windows.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\Vortice.Direct3D11.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\Vortice.DirectX.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\Vortice.DXGI.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
+Source: "files\Vortice.Mathematics.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
 Source: "files\WinRT.Runtime.dll"; DestDir: "{app}"; Flags: ignoreversion 
+Source: "files\TopLapRgb\layouts\*.json"; DestDir: "{app}\TopLapRgb\layouts"; Flags: ignoreversion
 Source: "files\Resources\DefaultCurve_Gaming.json"; DestDir: "{app}\Resources"; Flags: ignoreversion 
 Source: "files\Resources\DefaultCurve_Office.json"; DestDir: "{app}\Resources"; Flags: ignoreversion 
 Source: "files\Resources\DefaultCurve_Turbo.json"; DestDir: "{app}\Resources"; Flags: ignoreversion 
@@ -87,6 +105,16 @@ Source: "files\usbmmidd_v2\*"; DestDir: "{app}\usbmmidd_v2"; Flags: ignoreversio
 [InstallDelete]
 ; 清理旧版根目录文化卫星程序集，统一迁移到 Language\{culture}。
 Type: filesandordirs; Name: "{app}\zh-CN"
+; TopLapRGB 相关 DLL 统一收进 {app}\TopLapRgb：清掉旧版散在根目录的副本。
+Type: files; Name: "{app}\TopLapRgb.*.dll"
+Type: files; Name: "{app}\NAudio.dll"
+Type: files; Name: "{app}\NAudio.*.dll"
+Type: files; Name: "{app}\Vortice.*.dll"
+Type: files; Name: "{app}\SharpGen.*.dll"
+; 灯效布局文件随 TopLapRgb 目录存放：清掉旧版根目录的随包布局，用户自建的文件不动。
+Type: files; Name: "{app}\layouts\tongfang-ansi-101.json"
+Type: files; Name: "{app}\layouts\generic-ansi-102.json"
+Type: dirifempty; Name: "{app}\layouts"
 
 [Run]
 ; ：全新安装前清空用户数据（升级时不执行，见 Check）。卸载全删、升级保留。
@@ -321,8 +349,6 @@ begin
     0: Result := '30.7z';
     1: Result := '40.7z';
     2: Result := '50.7z';
-    3: Result := 'WJ.7z';
-    4: Result := 'WJXY.7z';
   else
     Result := '';
   end;
@@ -366,7 +392,7 @@ begin
   begin
     // 同目录直接放 50.7z / 30.7z 也算外置包。
     Found := 0;
-    for I := 0 to 4 do
+    for I := 0 to 2 do
       if FileExists(ExpandConstant('{src}\') + GcuVariantName(I)) then
         Found := 1;
     if Found = 0 then Exit;
@@ -412,7 +438,7 @@ begin
     Root := ExpandConstant('{src}');
 
   Found := 0;
-  for I := 0 to 4 do
+  for I := 0 to 2 do
   begin
     Src := FindGcuStagedFile(Root, GcuVariantName(I));
     if Src = '' then

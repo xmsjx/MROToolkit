@@ -167,8 +167,9 @@ internal static class KeyboardFirmwareEffects
 	}
 
 	/// <summary>
-	/// （无界）：GCU 不报键盘类型（KeyboardType=0 / solution=UNKNOWN）时，不能按“未知 ⇒ 单键 RGB”兜底；
-	/// 无界机型一律按单分区（1）处理，避免把白色/单分区键盘显示成单键 RGB 的 UI。
+	/// 键盘灯类型只接受 Keyboard/Status、Setting/Status 上报的 RGBKB_Type 序号。
+	/// Customize/Info 的 KeyboardType 是 GCU 的支持类型字段，语义与 RGBKB_Type 不同，不参与本判定。
+	/// 无界 APU 未上报键盘类型时按单分区（1）兜底。
 	/// </summary>
 	internal static int EffectiveKeyboardType(int keyboardType)
 	{
@@ -182,11 +183,6 @@ internal static class KeyboardFirmwareEffects
 			if (hw == null)
 			{
 				return keyboardType;
-			}
-			// Customize/Info 上报的 KeyboardType 优先（Setting/Status 里没有这个键，旧代码恒 0）。
-			if (hw.CustomizeKeyboardType > 0)
-			{
-				return hw.CustomizeKeyboardType;
 			}
 			return hw.WujieSmuApu ? 1 : keyboardType;
 		}

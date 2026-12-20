@@ -55,7 +55,7 @@ namespace MROToolkit.Hardware
 					case FanCurveBackendKind.Ec:
 						return RestoreEcTable(FanCurveRestoreKind.EcTable, clearSaved: true);
 					case FanCurveBackendKind.Wujie:
-						if (GcuEcExperimental.LocalFanCurve)
+						if (TongfangEcControl.LocalFanCurve)
 						{
 							return RestoreEcTable(FanCurveRestoreKind.EcTable, clearSaved: true);
 						}

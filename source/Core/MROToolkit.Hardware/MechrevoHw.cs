@@ -1110,7 +1110,7 @@ public partial class MechrevoHw : IDisposable
         // GCU 的 MBlogoSupport 也是实体 logo 灯证据；耀世等机型只回这个字段，不一定有 Logo/Status。
         // 另外两条按「声明/用户指定」放行：声明表把 logoLight 绑到 ec，或用户在设置里指定 EC/USB 通道。
         // 声明放行只在确实跑 EC 模式时生效：否则声明 ec 但后端给不出 EC 通道，会变成点了没反应的假开关。
-        bool ecDeclared = GcuEcExperimental.Enabled
+        bool ecDeclared = TongfangEcControl.Enabled
             && string.Equals(DeclarationRuntime.ChannelOf("logoLight"), "ec", StringComparison.Ordinal)
             && EcLogoCapability.Supported;
         return Capabilities.LogoLight || LogoLightStatusSeen || LightbarMbLogoSupport == true
@@ -1161,6 +1161,12 @@ public bool SupportsHingeLight => IsLighbar4Lightbar && IsZoneProbedBios && Ligh
 public bool SupportsSyncLight => IsLighbar4Lightbar && string.Equals(BiosProjectId, "IDZ", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(SyncStatusType);
 
 private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType) && LightbarStatusType.Trim().EndsWith("MEZone_Lighbar4", StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>是否已收到可用的灯带设备类型（排除 GCU 未初始化时返回的 Normal/UNKNOWN 占位值）。</summary>
+	internal bool HasResolvedLightbarType => !IsPlaceholderLightbarType(LightbarStatusType);
+
+	/// <summary>本次连接是否收到过灯带的 Normal/UNKNOWN 占位状态，用于识别 GCU 灯带尚未初始化。</summary>
+	internal bool LightbarStatusPlaceholderSeen { get; private set; }
 
 	/// <summary>
 	/// 把 IDY 也认作「已探针的 BIOS 画像」。原实现只认 IDA/IDB/IDX/IDZ，
@@ -1247,7 +1253,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	/// <summary>MiniLED 分区控光的旧判据（后端未声明时用）：EC 本地通道 &gt; GCU 实时上报 &gt; 注册表静态位。</summary>
 	private bool ResolveLocalDimmingLegacy()
 	{
-			if (GcuEcMode.IsEcMode && !IsGcuConnected)
+			if (TongfangControlModeService.IsEcMode && !IsGcuConnected)
 			{
 				return AcpiDisplaySwitch.QueryLocalDimmingSupport();
 			}
@@ -1307,7 +1313,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	/// <summary>LCD Overdrive 的旧判据（后端未声明时用）：EC 本地通道 &gt; GCU 上报 &gt; 能力位/状态上报。</summary>
 	private bool ResolveLcdOverdriveLegacy()
 	{
-			if (GcuEcMode.IsEcMode && !IsGcuConnected)
+			if (TongfangControlModeService.IsEcMode && !IsGcuConnected)
 			{
 				return AcpiDisplaySwitch.QueryLcdOverdriveSupport();
 			}
@@ -2214,14 +2220,20 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	internal bool IsTongfangFamily => BackendRouter.LastDecision?.Identity?.TongfangFamily == true;
 
 	/// <summary>
-	/// 是否提供「GCU 模式 / EC 模式」切换：由后端声明决定（宝龙达声明为不支持 ⇒ 恒否），
-	/// 其余后端尚未纳入声明时回退旧判据（同方家族或 GCU 已连接）。界面只读这个结论。
+	/// 该机型是否提供 TongfangGCU 控制模式（统一策略判据；固定 TongfangEC 的机型恒否）。
+	/// </summary>
+	internal bool SupportsGcuControlMode =>
+		TongfangControlModeService.IsGcuSupported(BackendRouter.LastDecision?.Identity ?? BackendRouter.CurrentIdentity);
+
+	/// <summary>
+	/// 是否提供「TongfangEC / TongfangGCU」切换：由后端声明决定（宝龙达等声明为不支持 ⇒ 恒否），
+	/// 其余后端尚未纳入声明时回退统一策略判据。界面只读这个结论。
 	/// </summary>
 	internal bool SupportsControlModeSwitch =>
 		MROToolkit.Hardware.Architecture.FeatureGate.ResolveSupportOrLegacy(
 			MROToolkit.Hardware.Architecture.FeatureId.ControlModeSwitch, this,
-			// 只有同方系的机器才有 GCU 模式 / EC 模式两条路可选；其它模具没有这一路。
-			IsTongfangFamily || MachineIdentity.Collect().TongfangFamily);
+			// 只有支持 TongfangGCU 的机型才有 TongfangEC / TongfangGCU 两条路可选；其它模具没有这一路。
+			SupportsGcuControlMode);
 
 	/// <summary>控制模式切换门控的判定依据（诊断日志用，只读）。</summary>
 	internal string ControlModeSwitchReason
@@ -2245,6 +2257,10 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 
 	/// <summary>NUC/UMI 本地控制族。</summary>
 	internal bool IsNucUmiFamily => IsIntelNucMachine || IsUmiMachine;
+
+	/// <summary>NUC X15 专用 HDRAM 灯带；其它 NUC/UMI 机型走同方通用灯带控制。</summary>
+	internal bool UsesUmiLightbar =>
+		(BackendRouter.LastDecision?.Identity ?? BackendRouter.CurrentIdentity).NucX15LightbarFamily;
 
 	/// <summary>仅 NUC、不含 UMI。</summary>
 	internal bool IsNucOnly => IsIntelNucMachine && !IsUmiMachine;
@@ -2767,11 +2783,25 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 				}
 				SyncEcFanBoostState();
 				// EC 直连：开机先用 EC 回读把档位补上，否则档位对账读到 -1 会每次重放。
-				if (GcuEcMode.IsEcMode && !IsGcuConnected && GcuEcExperimental.TryReadVisualMode(out int ecModeAtBoot))
+				// NUC/UMI 的档位字节语义与同方不同：回读与档位号换算按各自后端走。
+				if (TongfangControlModeService.IsEcMode && !IsGcuConnected)
 				{
-					NoteEcOperatingMode(ecModeAtBoot);
+					int ecModeAtBoot;
+					bool bootModeRead = IsNucUmiFamily
+						? NucPerformanceMode.TryReadVisualMode(out ecModeAtBoot)
+						: TongfangEcControl.TryReadVisualMode(out ecModeAtBoot);
+					if (bootModeRead)
+					{
+						int operatingMode = IsNucUmiFamily
+							? NucPerformanceMode.ToOperatingMode(ecModeAtBoot)
+							: ecModeAtBoot;
+						if (operatingMode >= 0)
+						{
+							NoteEcOperatingMode(operatingMode);
+						}
+					}
 				}
-				if (IsTongfangFamily && !GcuEcMode.IsEcMode && !UsesLegacyMifs)
+				if (SupportsGcuControlMode && !TongfangControlModeService.IsEcMode && !UsesLegacyMifs)
 				{
 					QueuePersistedGcuQuickSwitches();
 				}
@@ -2792,7 +2822,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 
 	private void QueuePersistedGcuQuickSwitches()
 	{
-		if (!_allowLegacyProbe || _disposed || !IsTongfangFamily || GcuEcMode.IsEcMode || !IsGcuConnected)
+		if (!_allowLegacyProbe || _disposed || !SupportsGcuControlMode || TongfangControlModeService.IsEcMode || !IsGcuConnected)
 		{
 			return;
 		}
@@ -2813,7 +2843,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 				(Key: "acrecovery", Config: "ac_recovery", Feature: "acRecovery", Action: "ACRECOVERY_TOGGLE", Bit: 2)
 			})
 			{
-				if (_disposed || GcuEcMode.IsEcMode || !IsGcuConnected)
+				if (_disposed || TongfangControlModeService.IsEcMode || !IsGcuConnected)
 				{
 					return;
 				}
@@ -3345,7 +3375,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 			"usb" => !UsesBaolongda && !DeclarationRuntime.FeatureBlocked("usbCharge", "ec", "mqtt"),
 			"deepsleep" => DeepSleepSeen, 
 			"copilot" => TongfangCopilotKey.IsSupported(BackendRouter.CurrentIdentity)
-				&& (GcuEcMode.IsEcMode || IsGcuConnected || CopilotSeen),
+				&& (TongfangControlModeService.IsEcMode || IsGcuConnected || CopilotSeen),
 			// 声明表明文说当前设备没有这一项（控制台不提供）⇒ 整条隐藏，不做旧判据回退。
 			"acrecovery" => !DeclarationRuntime.FeatureBlocked("acRecovery", "ec")
 				&& (Capabilities.AcRecovery || AcRecoverySeen || IsNucUmiFamily), 
@@ -3363,9 +3393,9 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 			"powerlight" => PowerLightSeen, 
 			"batterylogo" => BatteryLogoSeen, 
 			"gamewhitelist" => GameWhitelistSeen, 
-			// BIOS 高级菜单开关目前只有同方 GCU 通道，EC 模式没有已验证的写入路径。
-			"cpuadvperf" => IsTongfangFamily
-				&& (GcuEcMode.IsEcMode
+			// BIOS 高级菜单开关目前只有同方 GCU 通道，EC 模式没有已验证的写入路径；NUC/UMI 未验证。
+			"cpuadvperf" => IsTongfangFamily && !IsNucUmiFamily
+				&& (TongfangControlModeService.IsEcMode
 					? UefiBiosMenu.IsSupported(out _)
 					: IsGcuConnected && CpuAdvancedPerformanceSeen && SupportsOverclockMenu),
 			"micmute" => MicrophoneService.Available,
@@ -5989,11 +6019,11 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 
 	/// <summary>
 	/// 自定义档是否只存在当前设备（固件没有独立的自定义档位）：
-	/// 宝龙达全系、无界全系（含走 GCU 后端的 LNL）、星耀全系、同方 10/16/20 EC。
+	/// 宝龙达全系、无界全系、星耀全系、同方 10/16/20 EC。
 	/// <para>这些机型的自定义档由当前设备配置承担：不写固件自定义门控/档位，参数走当前设备通道。</para>
 	/// </summary>
 	internal bool CustomModeIsLocalOnly =>
-		IsEmdoorEwmiMachine || IsIp3Mold || UsesBaolongda || SmuCustomApu || UsesWjGcuPayload || XingyaoLocalReady
+		IsEmdoorEwmiMachine || IsIp3Mold || UsesBaolongda || SmuCustomApu || XingyaoLocalReady
 		|| IsTongfang1020EcLocal || UsesWujie16ProWmi;
 
 	/// <summary>同方 GCU 体系：无界、星耀，以及已连接 GCU 的同方机型（不含 NUC/UMI/宝龙达）。</summary>
@@ -6662,9 +6692,6 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	internal int BaolongdaStapmTimeSeconds { get; private set; }
 	/// <summary>当前 SMU slow 时间窗（秒，0 = 读不到）；30 系与无界共用，只读采样。</summary>
 	internal int SmuSlowTimeSeconds { get; private set; }
-	/// <summary>当前设备 GCU 载荷是否为 WJ（Lunar Lake 无界专用的 1.0.2.70 分支）。只读。</summary>
-	internal bool UsesWjGcuPayload => string.Equals(GcuIdentity.Variant, "WJ", StringComparison.OrdinalIgnoreCase);
-
 	/// <summary>无界：最近一次从 PM 表读到的 STAPM / fPPT 实况值（只用于日志/对比，不回写）。</summary>
 	internal int WujieLiveStapmWatts { get; private set; }
 
@@ -6759,7 +6786,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	}
 
 	/// <summary>GCU FanInfo 缺失时的只读 EC 兜底：CPU 0x0464/0x0465，GPU 0x046C/0x046D（大端）。</summary>
-	internal bool TryReadGcuEcFanSpeeds(out int cpuRpm, out int gpuRpm)
+	internal bool TryReadTongfangEcFanSpeeds(out int cpuRpm, out int gpuRpm)
 	{
 		cpuRpm = -1;
 		gpuRpm = -1;
@@ -6777,8 +6804,8 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 				return false;
 			}
 			bool rpmRead = EcFanRpm.TryRead(out cpuRpm, out gpuRpm);
-			bool dutyRead = TryReadGcuEcFanDuties();
-			KeepGcuEcDutyWhenFanSpinning(previousCpuDuty, previousGpuDuty, cpuRpm, gpuRpm);
+			bool dutyRead = TryReadTongfangEcFanDuties();
+			KeepTongfangEcDutyWhenFanSpinning(previousCpuDuty, previousGpuDuty, cpuRpm, gpuRpm);
 			return rpmRead || dutyRead;
 		}
 		if (BackendRouter.CurrentIdentity.Tongfang1020Family
@@ -6786,13 +6813,13 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 		{
 			cpuRpm = legacyCpu;
 			gpuRpm = legacyGpu;
-			TryReadGcuEcFanDuties();
-			KeepGcuEcDutyWhenFanSpinning(previousCpuDuty, previousGpuDuty, cpuRpm, gpuRpm);
+			TryReadTongfangEcFanDuties();
+			KeepTongfangEcDutyWhenFanSpinning(previousCpuDuty, previousGpuDuty, cpuRpm, gpuRpm);
 			return true;
 		}
 		// 先读占空比：0xFFFF 在风扇停转时也可能是“全 1/停转”标志，
 		// 若占空比为 0 就按 0 RPM 处理，而不是当成 65535 转速。
-		bool dutyOk = TryReadGcuEcFanDuties();
+		bool dutyOk = TryReadTongfangEcFanDuties();
 		// 一次打开 ACPIDriver 批量读 4 个寄存器；失败再走单字节 ACPI/I2EC/LPC。
 		bool acpiOk = AcpiDriverEc.TryReadFanWords(0x0464, 0x0465, 0x046C, 0x046D, out int acpiCpu, out int acpiGpu);
 		bool cpuOk = IsPlausibleFanRpm(acpiCpu)
@@ -6815,7 +6842,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 				&& IsPlausibleFanRpm(fallbackGpu);
 			if (gpuOk) gpuRpm = fallbackGpu;
 		}
-		KeepGcuEcDutyWhenFanSpinning(previousCpuDuty, previousGpuDuty, cpuRpm, gpuRpm);
+		KeepTongfangEcDutyWhenFanSpinning(previousCpuDuty, previousGpuDuty, cpuRpm, gpuRpm);
 
 		// GCU 的 FanInfo 也是从 EC 0x75B/0x75C 读占空比后 /2；
 		// FanInfo 缺失时用同一对只读寄存器补百分比，避免只剩 RPM、没有百分比。
@@ -6823,7 +6850,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	}
 
 	/// <summary>风扇在转但 EC 占空比读到 0% 时，保留上一次有效值，避免界面显示异常 0%。</summary>
-	private void KeepGcuEcDutyWhenFanSpinning(int previousCpuDuty, int previousGpuDuty, int cpuRpm, int gpuRpm)
+	private void KeepTongfangEcDutyWhenFanSpinning(int previousCpuDuty, int previousGpuDuty, int cpuRpm, int gpuRpm)
 	{
 		const int spinningRpmThreshold = 500;
 		bool cpuConflict = CpuFanDuty == 0 && cpuRpm > spinningRpmThreshold;
@@ -6840,7 +6867,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 		{
 			GpuFanDuty = previousGpuDuty;
 		}
-		Logger.WriteLineIfChanged("gcu-ec-duty-zero-guard",
+		Logger.WriteLineIfChanged("tongfang-ec-duty-zero-guard",
 			"[fan] EC 占空比 0% 与转速矛盾 ⇒ 不采用本次 0%（CPU=" + cpuRpm + "rpm → "
 			+ CpuFanDuty + "% · GPU=" + gpuRpm + "rpm → " + GpuFanDuty + "%）");
 	}
@@ -6848,14 +6875,14 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	// 255（0xFF）是脏值/未映射，不能当有效转速。
 	private static bool IsPlausibleFanRpm(int rpm) => rpm is > 0 and < 12000 && rpm != 255;
 
-	internal bool TryReadGcuEcFanDuties()
+	internal bool TryReadTongfangEcFanDuties()
 	{
 		try
 		{
 			// 同一句柄一次读两个字节：避免两次独立打开之间被固件改写，减少"时有时无"。
 			if (AcpiDriverEc.TryReadMany(new[] { 1883, 1884 }, out byte[] dutyPair))
 			{
-				if (ApplyGcuEcFanDutyPair(dutyPair[0], dutyPair[1]))
+				if (ApplyTongfangEcFanDutyPair(dutyPair[0], dutyPair[1]))
 				{
 					return true;
 				}
@@ -6864,7 +6891,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 				&& TongfangWmiEc.TryReadByte(1883, out byte wmiCpuDuty)
 				&& TongfangWmiEc.TryReadByte(1884, out byte wmiGpuDuty))
 			{
-				return ApplyGcuEcFanDutyPair(wmiCpuDuty, wmiGpuDuty);
+				return ApplyTongfangEcFanDutyPair(wmiCpuDuty, wmiGpuDuty);
 			}
 		}
 		catch
@@ -6873,18 +6900,18 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 		return false;
 	}
 
-	private bool ApplyGcuEcFanDutyPair(byte cpuDuty, byte gpuDuty)
+	private bool ApplyTongfangEcFanDutyPair(byte cpuDuty, byte gpuDuty)
 	{
 		// 0xFF 是未映射/停转填充值，不能换算成 100%。
 		if (cpuDuty == 0xFF || gpuDuty == 0xFF)
 		{
 			// 读失败/未映射时保留上一次的有效值，不要退回 0%，避免界面"时有时无"。
-			Logger.WriteLineIfChanged("gcu-ec-duty-bad", "[fan] 主界面占空比不可用：0x75B=0x" + cpuDuty.ToString("X2") + " · 0x75C=0x" + gpuDuty.ToString("X2") + "（保留上次值）");
+			Logger.WriteLineIfChanged("tongfang-ec-duty-bad", "[fan] 主界面占空比不可用：0x75B=0x" + cpuDuty.ToString("X2") + " · 0x75C=0x" + gpuDuty.ToString("X2") + "（保留上次值）");
 			return false;
 		}
 		CpuFanDuty = Math.Clamp(cpuDuty / 2, 0, 100);
 		GpuFanDuty = Math.Clamp(gpuDuty / 2, 0, 100);
-		Logger.WriteLineIfChanged("gcu-ec-duty-raw", "[fan] 主界面占空比来源=EC 0x75B/0x75C：" + cpuDuty + "/" + gpuDuty + " ⇒ " + CpuFanDuty + "%/" + GpuFanDuty + "%");
+		Logger.WriteLineIfChanged("tongfang-ec-duty-raw", "[fan] 主界面占空比来源=EC 0x75B/0x75C：" + cpuDuty + "/" + gpuDuty + " ⇒ " + CpuFanDuty + "%/" + GpuFanDuty + "%");
 		return true;
 	}
 
@@ -6913,7 +6940,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 		return false;
 	}
 
-	internal void ApplyGcuEcFanSpeeds(int cpuRpm, int gpuRpm)
+	internal void ApplyTongfangEcFanSpeeds(int cpuRpm, int gpuRpm)
 	{
 		if (cpuRpm >= 0) CpuFanRpm = cpuRpm;
 		if (gpuRpm >= 0) GpuFanRpm = gpuRpm;
@@ -8813,9 +8840,9 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 						RefreshWujieLnlTelemetry();
 						return true;
 					}
-					if (!GcuEcMode.IsRuntimeActive)
+					if (!TongfangControlModeService.IsRuntimeActive)
 					{
-						GcuEcMode.MarkActive();
+						TongfangControlModeService.MarkActive();
 					}
 					Logger.WriteLine("[backend] 同方本地 EC 模式已就绪");
 					return true;
@@ -8883,10 +8910,10 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 			{
 				return IsConnected;
 			}
-			// 只有同方模具且当前选择 GCU 模式时才建立/重建 GCU 会话；本地后端在上方已提前返回。
-			if (!IsTongfangFamily || GcuEcMode.IsEcMode)
+			// 只有支持 TongfangGCU 且当前处于 TongfangGCU 时才建立/重建 GCU 会话；本地后端在上方已提前返回。
+			if (!SupportsGcuControlMode || TongfangControlModeService.IsEcMode)
 			{
-				string reason = !IsTongfangFamily ? "非同方模具" : "当前为 EC 模式";
+				string reason = !SupportsGcuControlMode ? "机型不支持 TongfangGCU 控制模式" : "当前为 TongfangEC 控制模式";
 				Logger.WriteLineIfChanged("mqtt-connect-route-denied", "[mqtt-route] 跳过 GCU 连接：" + reason);
 				return false;
 			}
@@ -9944,7 +9971,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	/// <summary>GCU Setting/Control 的 Mins 字段，单位为秒，-1 表示尚未收到。</summary>
 	internal int KeyboardAutoOffSeconds { get; private set; } = -1;
 
-	/// <summary>：Customize/Info 上报的键盘类型（-1=还没收到）。</summary>
+	/// <summary>Customize/Info 上报的键盘支持类型（-1=还没收到）。该字段仅用于诊断，不是 RGBKB_Type，不参与键盘类型判定。</summary>
 	internal int CustomizeKeyboardType { get; private set; } = -1;
 
 	/// <summary>：Customize/Info 上报的灯带类型（0=没有灯带）。</summary>
@@ -10237,6 +10264,11 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 		// （lightmerge）：顺带做一次只读观测 —— 两个主题的指纹是否曾经不同（独立设备证据）。
 		NoteLightbarStatusDivergence(topic);
 		bool flag = HasLightbarContent(o);
+		string? reportedType = o.GetValue("type", StringComparison.OrdinalIgnoreCase)?.ToString();
+		if (topic == "HidLightbar/Status" && IsPlaceholderLightbarType(reportedType) && !string.IsNullOrWhiteSpace(reportedType))
+		{
+			LightbarStatusPlaceholderSeen = true;
+		}
 		// （lightfix2，③）：存在性证据与"报文非空"分开 —— 前者要实值（powerStatus/power/light），
 		// 后者只说明 GCU 回了一帧（占位帧 type=Normal 也算）。灯带行的"存在"只认前者，理由见
 		// HasLightbarPresenceEvidence 的注释；type/powerStatus 的旧判据 flag 仍供 Hinge/Sync 与日志使用。
@@ -10258,8 +10290,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 			// 的机型上也成立 ⇒ 灯带行出现且照旧发帧。现在只认实值证据。
 			LightbarStatusSeen |= lightbarPresence;
 			key = "lightbar";
-					string? lightbarType = o.GetValue("type", StringComparison.OrdinalIgnoreCase)?.ToString();
-					if (!string.IsNullOrWhiteSpace(lightbarType)) { LightbarStatusType = lightbarType; }
+					if (!IsPlaceholderLightbarType(reportedType)) { LightbarStatusType = reportedType!; }
 					LightbarHingeSupport = OptionalBool(o, "HingeSupport") ?? LightbarHingeSupport;
 					LightbarLogoSupport = OptionalBool(o, "LogoSupport") ?? LightbarLogoSupport;
 			LightbarBaseSupport = OptionalBool(o, "BaseSupport") ?? LightbarBaseSupport;
@@ -10272,6 +10303,17 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 			QuickSwitches[key] = string.Equals(text, "On", StringComparison.OrdinalIgnoreCase);
 		}
 		Logger.WriteLineIfChanged("lb-status-" + topic, (flag || logoEvidence) ? $"LB {topic}: type={o["type"]?.ToString() ?? "-"} power={text ?? "-"} light={o.GetValue("brightNess", StringComparison.OrdinalIgnoreCase)?.ToString() ?? "-"} -> presence={(topic == "HidLightbar_Logo/Status" ? (logoEvidence ? "logo-present" : "logo-absent") : (lightbarPresence ? "lightbar-present" : (flag ? "lightbar-absent(placeholder:type-only)" : "lightbar-absent")))}" : ("LB " + topic + ": no hardware evidence (type/powerStatus/power/light/brightNess all empty), raw=" + o.ToString(Formatting.None)));
+	}
+
+	private static bool IsPlaceholderLightbarType(string? type)
+	{
+		if (string.IsNullOrWhiteSpace(type))
+		{
+			return true;
+		}
+		string value = type.Trim();
+		return string.Equals(value, "Normal", StringComparison.OrdinalIgnoreCase)
+			|| string.Equals(value, "UNKNOWN", StringComparison.OrdinalIgnoreCase);
 	}
 
 	private void OnHingeOrSyncLightStatus(string topic, JObject o)
@@ -11182,7 +11224,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 		//    只记“变化”，默认级别可见；不写任何东西。
 		try
 		{
-			if ((UsesWjGcuPayload || WujieSmuApu) && num3 > 0 && num4 > 0
+			if (WujieSmuApu && num3 > 0 && num4 > 0
 				&& (num3 != _gcuReportedPl1 || num4 != _gcuReportedPl2))
 			{
 				Logger.WriteError("[gcu] 上报功耗变化：CPU_PL1 " + (_gcuReportedPl1 > 0 ? _gcuReportedPl1 + "W" : "(首见)")
@@ -11283,12 +11325,12 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 					Logger.WriteLine("[gcu] TjMax 取 MSR 0x1A2 = " + msrTjMax + "℃");
 				}
 			}
-		// WJ 载荷（Lunar Lake 无界）：Intel 控制字段探测日志（只读，每个不同组合只记一次）
-		if (UsesWjGcuPayload || WujieSmuApu)
+		// 无界机型：GCU 控制字段探测日志（只读，每个不同组合只记一次）
+		if (WujieSmuApu)
 		{
 			try
 			{
-				string wjxyFields = "variant=" + (GcuIdentity.Variant.Length > 0 ? GcuIdentity.Variant : "(空)")
+				string wujieFields = "variant=" + (GcuIdentity.Variant.Length > 0 ? GcuIdentity.Variant : "(空)")
 					+ " · cpu=" + (CpuVendor.IsIntel ? "Intel" : (CpuVendor.IsAmd ? "AMD" : "未知"))
 					+ " · CPU_PL1=" + (HasField(o, "CPU_PL1") ? o["CPU_PL1"]?.ToString() : "无")
 					+ " · CPU_PL2=" + (HasField(o, "CPU_PL2") ? o["CPU_PL2"]?.ToString() : "无")
@@ -11300,14 +11342,14 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 					+ " · IsAMDPlatform=" + (HasField(o, "IsAMDPlatform") ? o["IsAMDPlatform"]?.ToString() : "无")
 					+ " ⇒ 计算值 Pl1=" + Pl1 + " Pl2=" + Pl2 + " TjMax(本地)=" + TjMax
 					+ " TccRaw=" + TccRawMinimum + ".." + TccRawMaximum;
-				if (Logger.TryMarkChanged("wjxy-intel-fields", wjxyFields))
+				if (Logger.TryMarkChanged("wujie-gcu-fields", wujieFields))
 				{
-					Logger.WriteError("[gcu] WJ/LNL Intel 控制字段：" + wjxyFields);
+					Logger.WriteError("[gcu] 无界控制字段：" + wujieFields);
 				}
 			}
-			catch (Exception exWjxy)
+			catch (Exception exWujie)
 			{
-				Logger.WriteLine("[gcu] WJ Intel 字段日志失败（已吞掉）：" + exWjxy.Message);
+				Logger.WriteLine("[gcu] 无界字段日志失败（已吞掉）：" + exWujie.Message);
 			}
 		}
 
@@ -11654,7 +11696,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 
 	internal bool SupportsSharedModeProfiles =>
 		IsTongfang1020EcLocal
-		|| (!GcuEcMode.IsEcMode && ActiveRoute == BackendRoute.Gcu && IsGenericTongfang30);
+		|| (!TongfangControlModeService.IsEcMode && ActiveRoute == BackendRoute.Gcu && IsGenericTongfang30);
 
 	/// <summary>
 	/// 解析某模式该下发的 ProfileIndex：
@@ -12044,9 +12086,9 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 			await _publishOverride(topic, payload).ConfigureAwait(continueOnCapturedContext: false);
 			return;
 		}
-		if (!IsTongfangFamily || GcuEcMode.IsEcMode)
+		if (!SupportsGcuControlMode || TongfangControlModeService.IsEcMode)
 		{
-			string reason = !IsTongfangFamily ? "非同方模具" : "当前为 EC 模式";
+			string reason = !SupportsGcuControlMode ? "机型不支持 TongfangGCU 控制模式" : "当前为 TongfangEC 控制模式";
 			Logger.WriteLineIfChanged("mqtt-route-denied-" + topic,
 				"[mqtt-route] 禁止发布 topic=" + topic + "：" + reason);
 			throw new MqttPublishFailedException(topic, "MQTT 路由禁止：" + reason);

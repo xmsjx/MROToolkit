@@ -117,7 +117,7 @@ internal static class NucKeyboardLighting
             StopCycle();
             if (!AcpiDriverEc.TryReadByte(AddressBacklightWhite, out byte current))
             {
-                Logger.WriteError("[gcu-ec-kbd] EC单区 apply：0x78C 读取失败 ⇒ 本次不下发（轮播已停）");
+                Logger.WriteError("[tongfang-ec-kbd] EC单区 apply：0x78C 读取失败 ⇒ 本次不下发（轮播已停）");
                 return false;
             }
             int level = Math.Clamp(brightness, 0, 4);
@@ -169,7 +169,7 @@ internal static class NucKeyboardLighting
                 // 免得把单键/其它分区机型的灯写乱。
                 if (!IsSingleZone())
                 {
-                    Logger.WriteError("[gcu-ec-kbd] EC单区轮播：0x766 bit2=0（非单分区键盘）⇒ 不启动，改为常亮当前色");
+                    Logger.WriteError("[tongfang-ec-kbd] EC单区轮播：0x766 bit2=0（非单分区键盘）⇒ 不启动，改为常亮当前色");
                     WriteScaledColor(colorArgb);
                     SetRgbLatch();
                 }
@@ -188,7 +188,7 @@ internal static class NucKeyboardLighting
             AcpiDriverEc.TryReadByte(AddressBacklightWhite, out byte blRead);
             AcpiDriverEc.TryReadByte(AddressTriggerByte, out byte trRead);
             AcpiDriverEc.TryReadByte(AddressRgbControl, out byte ctrlRead);
-            Logger.WriteError("[gcu-ec-kbd] EC单区 apply effect=" + effect + " on=" + on
+            Logger.WriteError("[tongfang-ec-kbd] EC单区 apply effect=" + effect + " on=" + on
                 + " level=" + level + " speed=" + speed
                 + " · 0x78C=0x" + blRead.ToString("X2")
                 + " 0x767=0x" + trRead.ToString("X2")
@@ -239,7 +239,7 @@ internal static class NucKeyboardLighting
                         if (TryReadBrightness(out int nowLevel) && nowLevel <= 0
                             && TryReadBrightness(out int confirmLevel) && confirmLevel <= 0)
                         {
-                            Logger.WriteError("[gcu-ec-kbd] EC单区轮播：检测到键盘灯已关闭 ⇒ 循环自行退出（已跑 " + frames + " 帧）");
+                            Logger.WriteError("[tongfang-ec-kbd] EC单区轮播：检测到键盘灯已关闭 ⇒ 循环自行退出（已跑 " + frames + " 帧）");
                             return;
                         }
                         WriteScaledColor(argb);
@@ -253,13 +253,13 @@ internal static class NucKeyboardLighting
                     frames++;
                     if (frames == 1 || frames % 40 == 0)
                     {
-                        Logger.WriteError("[gcu-ec-kbd] EC单区轮播 目标间隔=" + interval + "ms·实测平均周期="
+                        Logger.WriteError("[tongfang-ec-kbd] EC单区轮播 目标间隔=" + interval + "ms·实测平均周期="
                             + (clock.ElapsedMilliseconds / frames) + "ms·单帧写入=" + worstWriteMs + "ms·帧=" + frames);
                     }
                     //  每 40 帧复核一次“仍是单分区键盘”：固件切换/换机型时立刻收手，不在别的分区上继续刷。
                     if (frames % 40 == 0 && !IsSingleZone())
                     {
-                        Logger.WriteError("[gcu-ec-kbd] EC单区轮播：0x766 bit2 已掉（不再是单分区键盘）⇒ 循环退出");
+                        Logger.WriteError("[tongfang-ec-kbd] EC单区轮播：0x766 bit2 已掉（不再是单分区键盘）⇒ 循环退出");
                         return;
                     }
                     nextDueMs += interval;
@@ -280,7 +280,7 @@ internal static class NucKeyboardLighting
             }
             catch (Exception ex)
             {
-                Logger.WriteError("[gcu-ec-kbd] EC单区轮播：异常停止（" + ex.GetType().Name + "）");
+                Logger.WriteError("[tongfang-ec-kbd] EC单区轮播：异常停止（" + ex.GetType().Name + "）");
             }
             finally
             {

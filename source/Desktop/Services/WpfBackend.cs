@@ -170,10 +170,28 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal const int NucExtremeVisualMode = NucPerformanceMode.ExtremeVisualMode;
 
     /// <summary>NUC 性能档下发。</summary>
-    internal static bool NucApplyMode(int mode, out string detail) => NucPerformanceMode.TryApply(mode, out detail);
+    internal static bool NucApplyMode(int mode, out string detail)
+    {
+        if (mode == 3)
+        {
+            NucPerformanceMode.ClearExtremeMarker();
+            detail = "NUC/UMI 自定义档由本机参数承担";
+            return true;
+        }
+        return NucPerformanceMode.TryApply(mode, out detail);
+    }
 
     /// <summary>NUC 性能档回读。</summary>
     internal static bool NucReadMode(out int mode) => NucPerformanceMode.TryReadVisualMode(out mode);
+
+    /// <summary>NUC 视觉档 → 档位记忆 ID；自定义与极致狂暴没有内置档 ID。</summary>
+    internal static string? NucModeIdForVisual(int mode) => NucPerformanceMode.ModeIdForVisual(mode);
+
+    /// <summary>档位记忆 ID → NUC 视觉档；同方的静音狂暴档在 NUC 上不存在。</summary>
+    internal static int NucVisualForModeId(string? id) => NucPerformanceMode.VisualForModeId(id);
+
+    /// <summary>NUC 视觉档 → 控制台档位号。</summary>
+    internal static int NucOperatingModeForVisual(int mode) => NucPerformanceMode.ToOperatingMode(mode);
 
     /// <summary>NUC 极致狂暴是否处于已下发状态。</summary>
     internal static bool NucExtremeActive => NucPerformanceMode.IsExtremeActive;
@@ -184,15 +202,15 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     //  同方 EC 通道（无 GCU 时由本地 EC 接管；界面层只经这里问）
 
     /// <summary>当前是否由本地 EC 接管（EC 模式）。</summary>
-    internal static bool EcModeActive => GcuEcMode.IsEcMode;
-    internal static bool GcuConnectRetrySuppressed => GcuEcMode.ConnectRetrySuppressed;
-    internal static bool ShouldOfferGcuImport(BackendProbe? probe) => GcuEcMode.ShouldOfferGcuImport(probe?.Hw ?? HwOrProgram);
-    internal static void EnterEcModeWhenGcuMissing(string reason) => GcuEcMode.AutoEnterEcModeWhenGcuMissing(reason);
-    internal static void SuppressGcuConnectRetry(string reason) => GcuEcMode.SuppressConnectRetryForRun(reason);
+    internal static bool EcModeActive => TongfangControlModeService.IsEcMode;
+    internal static bool GcuConnectRetrySuppressed => TongfangControlModeService.ConnectRetrySuppressed;
+    internal static bool ShouldOfferGcuImport(BackendProbe? probe) => TongfangControlModeService.ShouldOfferGcuImport(probe?.Hw ?? HwOrProgram);
+    internal static void EnterEcModeWhenGcuMissing(string reason) => TongfangControlModeService.AutoEnterEcModeWhenGcuMissing(reason);
+    internal static void SuppressGcuConnectRetry(string reason) => TongfangControlModeService.SuppressConnectRetryForRun(reason);
 
     internal static bool IsDeclaredAbsent(string feature) => FeatureVisibility.IsDeclaredAbsent(feature);
     internal static bool ShowControlModeCard => FeatureVisibility.ControlModeCard(HwOrProgram);
-    internal static void RefreshOfficialIsolationGuard() => GcuEcMode.RefreshIsolationGuard();
+    internal static void RefreshOfficialIsolationGuard() => TongfangControlModeService.RefreshIsolationGuard();
     internal static bool ShowChargeLimitCard => FeatureVisibility.ChargeLimitCard;
     internal static bool ChargeLimitSliderAllowed => FeatureVisibility.ChargeLimitSliderAllowed;
     internal static bool ChargeLimitSliderPlatformSupported => FeatureVisibility.ChargeLimitSliderPlatformSupported;
@@ -294,7 +312,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal static string FanTierName(int tier) => EcFanTier.TierName(tier);
     internal static void SetPl4UnitDouble(bool doubleUnit) => HwOrProgram?.SetPl4UnitDouble(doubleUnit);
     internal static void ClearActiveCustomPower() => PlCustomService.ClearActive();
-    internal static void MarkEcKeyboardActive() => GcuEcKeyboard.MarkActive();
+    internal static void MarkEcKeyboardActive() => TongfangEcKeyboard.MarkActive();
     internal static bool IsEcWhiteKeyboard => EcKeyboardFacts.White || EcKeyboardLight.IsWhiteOnly;
 
     /// <summary>当前实际运行的硬件后端（同方 GCU / 同方 EC / 宝龙达 / NUC-UMI / 星耀 / 老 MIFS）。</summary>
@@ -302,16 +320,16 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
         MROToolkit.Hardware.Architecture.MachineFacts.From(HwOrProgram).Backend;
 
     /// <summary>EC 模式的判定来源（诊断展示用）。</summary>
-    internal static string EcModeReason => GcuEcMode.Reason;
+    internal static string EcModeReason => TongfangControlModeService.Reason;
 
-    /// <summary>是否提供「GCU 模式 / EC 模式」切换（门控在后端求值，界面只读这里的结论）。</summary>
+    /// <summary>是否提供「TongfangGCU / EC 模式」切换（门控在后端求值，界面只读这里的结论）。</summary>
     internal static bool ControlModeSwitchSupported => HwOrProgram?.SupportsControlModeSwitch == true;
 
     /// <summary>控制模式切换门控的判定依据（诊断展示用）。</summary>
     internal static string ControlModeSwitchReason => HwOrProgram?.ControlModeSwitchReason ?? "未探测到后端";
 
     /// <summary>标记 EC 通道已启用。</summary>
-    internal static void EcMarkActive() => GcuEcMode.MarkActive();
+    internal static void EcMarkActive() => TongfangControlModeService.MarkActive();
 
     /// <summary>当前设备限充通道是否可用。</summary>
     internal static bool EcChargeAvailable => EcChargeLimit.IsAvailableOnThisMachine();
@@ -359,21 +377,31 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
 
     /// <summary>是否属同方家族（只读事实）。</summary>
     internal static bool IsTongfangFamily => BackendRouter.CurrentIdentity.TongfangFamily;
+
+    /// <summary>该机型是否提供 TongfangGCU 控制模式（10/16/20 系与 Intel NUC/UMI 固定 TongfangEC）。</summary>
+    internal static bool SupportsGcuControlMode => TongfangControlModeService.IsGcuSupported(BackendRouter.CurrentIdentity);
+
+    /// <summary>当前控制模式（TongfangEC / TongfangGCU）；不适用时为 null。</summary>
+    internal static TongfangControlMode? ControlMode => TongfangControlModeService.CurrentMode;
+
+    /// <summary>当前控制模式名（TongfangEC / TongfangGCU），界面/日志/诊断统一使用。</summary>
+    internal static string ControlModeName => TongfangControlModeService.CurrentModeName;
+
     internal static bool IsTongfang1020Family => BackendRouter.CurrentIdentity.Tongfang1020Family;
 
     //  GCU 预热窗口（首次安装本程序 / 首次装载 GCU / 从 EC 切回 GCU 后的 5 分钟）
     /// <summary>启动时按机型事实打开预热窗口（界面层不直接碰硬件类型）。</summary>
-    internal static Task StartConfiguredGcuServicesAsync() => Task.Run(GcuEcMode.StartConfiguredServices);
+    internal static Task StartConfiguredGcuServicesAsync() => Task.Run(TongfangControlModeService.StartConfiguredServices);
 
     internal static void BeginGcuWarmupOnStartup()
     {
-        if (!IsTongfangFamily) return;
+        if (!SupportsGcuControlMode) return;
         MROToolkit.Hardware.GcuWarmup.BeginIfFirstRun();
         MROToolkit.Hardware.GcuWarmup.BeginIfFirstGcuInstall();
     }
 
     /// <summary>是否处于 GCU 预热窗口内。</summary>
-    internal static bool GcuWarmupActive => IsTongfangFamily && MROToolkit.Hardware.GcuWarmup.IsActive;
+    internal static bool GcuWarmupActive => SupportsGcuControlMode && MROToolkit.Hardware.GcuWarmup.IsActive;
 
     /// <summary>预热窗口的触发原因。</summary>
     internal static string GcuWarmupReason => MROToolkit.Hardware.GcuWarmup.Reason;
@@ -423,6 +451,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal static bool MachineCustomModeIsLocalOnly => Hw?.CustomModeIsLocalOnly == true;
     internal static bool MachineIsIntelNuc => Hw?.IsIntelNucMachine == true;
     internal static bool MachineIsUmi => Hw?.IsUmiMachine == true;
+    internal static bool MachineUsesUmiLightbar => Hw?.UsesUmiLightbar == true;
     internal static bool MachineConnected => Hw?.IsConnected == true;
 
     // 只读事实（可空语义与 `hw?.X` 完全一致，别改成默认值）
@@ -646,7 +675,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
             {
                 return await SwitchLocalDimmingViaGcuAsync(service, on).ConfigureAwait(false);
             }
-            return MROToolkit.Hardware.GcuEcMode.IsEcMode && await ApplyLocalDimmingAsync(on).ConfigureAwait(false);
+            return MROToolkit.Hardware.TongfangControlModeService.IsEcMode && await ApplyLocalDimmingAsync(on).ConfigureAwait(false);
         }
         catch
         {
@@ -691,7 +720,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
                 // EC 通路的 Logo 写在 EC 寄存器里，本来就是持久的。
                 return;
             }
-            if (!MROToolkit.Hardware.GcuEcExperimental.LocalLogoLight)
+            if (!MROToolkit.Hardware.TongfangEcControl.LocalLogoLight)
             {
                 // 当前设备 Logo 走服务通道，本地直写不是同一个持有者，别在这里抢。
                 Logger.WriteError("[logo] 退出写回跳过（Logo 由服务通道持有）");
@@ -840,7 +869,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
             {
                 return await service.SwitchLcdOverdrive(on).ConfigureAwait(false);
             }
-            return MROToolkit.Hardware.GcuEcMode.IsEcMode && await ApplyLcdOverdriveAsync(on).ConfigureAwait(false);
+            return MROToolkit.Hardware.TongfangControlModeService.IsEcMode && await ApplyLcdOverdriveAsync(on).ConfigureAwait(false);
         }
         catch
         {
@@ -995,13 +1024,13 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal static string AcpiDriverDetail => MROToolkit.Hardware.AcpiDriverInstaller.Describe();
 
     /// <summary>GCU 服务登记在、但可执行载荷缺失（登记残留，写入无人应答）。</summary>
-    internal static bool GcuPayloadMissing => IsTongfangFamily && !BackendRouter.CurrentIdentity.GcuPayloadPresent;
+    internal static bool GcuPayloadMissing => SupportsGcuControlMode && !BackendRouter.CurrentIdentity.GcuPayloadPresent;
 
     /// <summary>就绪判定的可读说明（缺什么一眼可见）。</summary>
-    internal static string GcuPayloadDetail => IsTongfangFamily ? BackendRouter.CurrentIdentity.GcuPayloadSource : "非同方机型，跳过 GCU 探测";
+    internal static string GcuPayloadDetail => SupportsGcuControlMode ? BackendRouter.CurrentIdentity.GcuPayloadSource : "非 TongfangGCU 机型，跳过 GCU 探测";
 
     /// <summary>本地控制端口是否可连（只探测，不发数据）。</summary>
-    internal static bool GcuControlPortReachable => IsTongfangFamily && GcuPayloadProbe.IsPortReachable("127.0.0.1", 13688);
+    internal static bool GcuControlPortReachable => SupportsGcuControlMode && GcuPayloadProbe.IsPortReachable("127.0.0.1", 13688);
 
     /// <summary>限充状态回读是否可读（通道探测用）。</summary>
     internal static bool ChargeLimitChannelReadable() => BatteryLimitWriter.TryReadState(out _, out _, out _, out _);
@@ -1023,7 +1052,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
         if (probe?.Service is { } service)
             return service.SwitchTurboSubMode(silent);
 
-        if (probe?.Hw is { } hw && GcuEcMode.IsEcMode && MechrevoService.CanSwitchTurboSubMode(hw)
+        if (probe?.Hw is { } hw && TongfangControlModeService.IsEcMode && MechrevoService.CanSwitchTurboSubMode(hw)
             && EnsurePerfModeService() && MROToolkit.Mode.PerfModeService.Instance is { } perf)
             return perf.SwitchTurboSubModeAsync(silent);
 
@@ -1066,7 +1095,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal static void GpuDbSyncForVisualMode(int visualMode, string reason) => GpuDbControl.SyncForVisualMode(visualMode, reason);
 
     /// <summary>GCU 变体标识。</summary>
-    internal static string GcuVariant => IsTongfangFamily ? GcuIdentity.Variant : string.Empty;
+    internal static string GcuVariant => SupportsGcuControlMode ? GcuIdentity.Variant : string.Empty;
 
     /// <summary>NUC 风扇表恢复默认。</summary>
     internal static bool NucFanRestoreDefault(out string detail) => NucFanTable.TryRestoreDefault(out detail);
@@ -1165,13 +1194,13 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     //  EC 本地灯光 / ITE 设备事实（小窗也要用）
 
     /// <summary>EC 本地灯带可用。</summary>
-    internal static bool LocalLightbarSupported => GcuEcExperimental.LocalLightbar;
+    internal static bool LocalLightbarSupported => TongfangEcControl.LocalLightbar;
 
     /// <summary>EC 本地 Logo 灯可用。</summary>
-    internal static bool LocalLogoSupported => GcuEcExperimental.LocalLogoLight;
+    internal static bool LocalLogoSupported => TongfangEcControl.LocalLogoLight;
 
     /// <summary>EC 本地铰链灯可用。</summary>
-    internal static bool LocalHingeSupported => GcuEcExperimental.LocalHingeLight;
+    internal static bool LocalHingeSupported => TongfangEcControl.LocalHingeLight;
 
     /// <summary>ITE 设备有灯带通道。</summary>
     internal static bool IteHasLightbar => IteLightingLocal.HasLightbar;
@@ -1316,7 +1345,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
 
     internal static bool UsesAmdPowerFields() => Hw?.UsesAmdPowerFields == true;
 
-    internal static bool LocalPowerConfig() => GcuEcExperimental.LocalPowerConfig;
+    internal static bool LocalPowerConfig() => TongfangEcControl.LocalPowerConfig;
 
     /// <summary>启动恢复用：按当前后端建一个水冷路由实例（不注册到窗口，用完即弃）。</summary>
     internal static WaterCoolerRoutingService? CreateWaterCoolerRouting()
@@ -1367,7 +1396,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
 
     internal static (int? Tgp, int? Db, bool? DbOn) NewProfileGpuPower()
     {
-        if (!IsTongfangFamily || DgpuGeneration != MROToolkit.Gpu.DgpuGenerationKind.Gen50)
+        if (!IsTongfangFamily || MachineIsNucUmiFamily || DgpuGeneration != MROToolkit.Gpu.DgpuGenerationKind.Gen50)
             return (115, 25, true);
         if (UsesSmartApcGpuPower)
         {
@@ -1428,29 +1457,43 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal static bool NucPerformanceModeTryApplyCustom(int? pl1, int? pl2, int? pl4, int? tcc, out string detail) =>
         NucPerformanceMode.TryApplyCustom(pl1, pl2, pl4, tcc, out detail);
 
-    internal static bool GcuTryApplyMode(int visualMode, out string detail) =>
-        GcuEcExperimental.TryApplyMode(visualMode, out detail);
+    internal static bool TongfangEcTryApplyMode(int visualMode, out string detail)
+    {
+        if (MachineIsNucUmiFamily)
+        {
+            if (visualMode == 3)
+            {
+                NucPerformanceMode.ClearExtremeMarker();
+                return TongfangEcControl.TryApplyMode(3, out detail,
+                    includeVendorLighting: false, assumeFirmwareCustomSlot: true);
+            }
+            return NucPerformanceMode.TryApply(visualMode, out detail);
+        }
+        return TongfangEcControl.TryApplyMode(visualMode, out detail);
+    }
 
     /// <summary>EC 模式是否在用（与 EcModeActive 同源，取后端判据）。</summary>
-    internal static bool GcuActive => GcuEcExperimental.Enabled;
+    internal static bool TongfangEcActive => TongfangEcControl.Enabled;
 
     /// <summary>该机型是否支持「模式 × 配置」绑定。</summary>
     internal static bool SharedModeProfilesAvailable => MROToolkit.Mode.PerfModeService.SharedModeProfilesAvailableFor(Hw);
 
     internal static bool ModeProfileBindingSupported => Hw?.SupportsModeProfileConfig ?? false;
 
-    internal static bool GcuDirectMode => GcuEcExperimental.DirectMode;
+    internal static bool TongfangEcDirectMode => TongfangEcControl.DirectMode;
 
-    internal static bool GcuTryReadVisualMode(out int visualMode) =>
-        GcuEcExperimental.TryReadVisualMode(out visualMode);
+    internal static bool TongfangEcTryReadVisualMode(out int visualMode) =>
+        MachineIsNucUmiFamily
+            ? NucPerformanceMode.TryReadVisualMode(out visualMode)
+            : TongfangEcControl.TryReadVisualMode(out visualMode);
 
-    internal static bool GcuSelfWroteRecently(int ms) => GcuEcExperimental.SelfWroteRecently(ms);
+    internal static bool TongfangEcSelfWroteRecently(int ms) => TongfangEcControl.SelfWroteRecently(ms);
 
-    internal static bool GcuServiceProcessRunning() => GcuEcExperimental.GcuServiceProcessRunning();
+    internal static bool GcuServiceProcessRunning() => TongfangEcControl.GcuServiceProcessRunning();
 
-    internal static void GcuLogCurrentState(string reason) => GcuEcExperimental.LogCurrentState(reason);
+    internal static void TongfangEcLogCurrentState(string reason) => TongfangEcControl.LogCurrentState(reason);
 
-    internal static bool GcuTryEnableHotkeyNotify() => GcuEcExperimental.TryEnableHotkeyNotify();
+    internal static bool TongfangEcTryEnableHotkeyNotify() => TongfangEcControl.TryEnableHotkeyNotify();
 
     internal static bool TryReadTurboPl1Pl2(out int pl1, out int pl2) => NucPerformanceMode.TryReadTurboPl1Pl2(out pl1, out pl2);
 
@@ -1458,7 +1501,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
 
     /// <summary>自定义功耗前先落模式字节；实现在硬件层。</summary>
     internal static bool TrySetCustomModeGate()
-        => MROToolkit.Hardware.GcuEcExperimental.TrySetCustomModeGate();
+        => MROToolkit.Hardware.TongfangEcControl.TrySetCustomModeGate();
 
     internal static List<(string Guid, string Name)> WinPowerPlanPlans() => WinPowerPlan.GetPlans();
     internal static string CpuBoostModeName(int index) =>
@@ -1487,12 +1530,17 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal static bool NucLightbarSetEffect(string effect, System.Drawing.Color color, int level) =>
         UmiLightbar.SetEffect(effect, color, level);
 
+    /// <summary>同方通用灯带通道（USB 7001，或 EC 直连灯带）。</summary>
+    internal static bool LocalTongfangLightbarApply(string effect, bool on, int light, int speed,
+        int colorArgb, out string detail) =>
+        IteLightingLocal.TryApplyLightbar(effect, on, light, speed, colorArgb, out detail);
+
     /// <summary>本地软件色彩增强：按 9 个参数下发（无 GCU 档位表时的回退通道）。</summary>
     internal static void ApplyColorProfile(string name, int brightness, int colorTemp,
         float red, float green, float blue, float vibrant, float contrast, float gamma) =>
         SoftwareColorEnhancement.ApplyProfile(name, brightness, colorTemp, red, green, blue, vibrant, contrast, gamma);
 
-    internal static bool LocalFanCurve() => GcuEcExperimental.LocalFanCurve;
+    internal static bool LocalFanCurve() => TongfangEcControl.LocalFanCurve;
 
     /// <summary>风扇曲线能力：门控优先，未声明回退旧判据。</summary>
     internal static bool ResolveFanCurveSupport(bool legacySupported) =>
@@ -1515,7 +1563,11 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     /// <summary>灯带能力：门控声明优先，未声明回退调用方给的旧判据。</summary>
     internal static bool LightbarSupported(bool legacySupported) =>
         FeatureGate.ResolveSupportOrLegacy(FeatureId.Lightbar, HwOrProgram, legacySupported);
-    internal static Task<(bool Ok, string Detail)> SetEcModeAsync(bool ecMode) => GcuEcMode.SetModeAsync(ecMode);
+    /// <summary>切换控制模式（modeName：TongfangEC / TongfangGCU）。</summary>
+    internal static Task<(bool Ok, string Detail)> SetControlModeAsync(string modeName) =>
+        TongfangControlModeService.TryParseMode(modeName, out TongfangControlMode mode)
+            ? TongfangControlModeService.SetModeAsync(mode)
+            : Task.FromResult((false, "未知控制模式：" + modeName));
 
     /// <summary>
     /// 把本地通道证据接进门控：后端声明 Unknown 时，本地 HID/EC 通道可用即视为支持。
@@ -1844,19 +1896,19 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
         _ => WpfStrings.L("未知（按背光热键同步）", "Unknown (press the backlight hotkey)")
     };
 
-    internal static bool IsGcuServiceInstalled => IsTongfangFamily && MechrevoHw.IsGcuServiceInstalled;
+    internal static bool IsGcuServiceInstalled => SupportsGcuControlMode && MechrevoHw.IsGcuServiceInstalled;
 
     /// <summary>键盘档位上限（宝龙达有效上限与常规 4 档的取舍由 Core 决定）。</summary>
     internal static int KeyboardBrightnessMax() => MechrevoHw.EffectiveKeyboardBrightnessMax();
 
     /// <summary>EC 键盘通道的判据与下发（与 GCU 通道相互独立）。</summary>
-    internal static bool EcKbdActive => GcuEcKeyboard.Active;
+    internal static bool EcKbdActive => TongfangEcKeyboard.Active;
 
-    internal static bool EcKbdIsSingleZone => GcuEcKeyboard.IsEcSingleZone;
+    internal static bool EcKbdIsSingleZone => TongfangEcKeyboard.IsEcSingleZone;
 
-    internal static bool EcKbdTryReadPower(out bool on) => GcuEcKeyboard.TryReadPower(out on);
+    internal static bool EcKbdTryReadPower(out bool on) => TongfangEcKeyboard.TryReadPower(out on);
 
-    internal static bool EcKbdIsWhite => GcuEcKeyboard.IsEcWhite;
+    internal static bool EcKbdIsWhite => TongfangEcKeyboard.IsEcWhite;
 
     /// <summary>该机型是否显示风扇占空比（读不到的机型隐藏，不显示假 0%）。</summary>
     /// <summary>启动阶段打点（转发给底层，界面层不直接引用硬件命名空间）。</summary>
@@ -1883,11 +1935,11 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal static bool EcKbdHotkeyByFirmware => MROToolkit.Hardware.EcKeyboardLight.HotkeyByFirmware;
     internal static bool PerformanceKeyApNotifyDeclared => MROToolkit.Hardware.DeclarationRuntime.Flag("hotkey", "apNotify");
 
-    internal static bool EcKbdIsHid => GcuEcKeyboard.IsHid;
+    internal static bool EcKbdIsHid => TongfangEcKeyboard.IsHid;
 
-    internal static bool EcKbdControllable => GcuEcKeyboard.HasControllableKeyboard;
+    internal static bool EcKbdControllable => TongfangEcKeyboard.HasControllableKeyboard;
 
-    internal static bool EcKbdApplyWhite(bool on, int level) => GcuEcKeyboard.ApplyWhite(on, level);
+    internal static bool EcKbdApplyWhite(bool on, int level) => TongfangEcKeyboard.ApplyWhite(on, level);
 
     internal static bool NucKbdTryReadBrightness(out int level) => NucKeyboardLighting.TryReadBrightness(out level);
 

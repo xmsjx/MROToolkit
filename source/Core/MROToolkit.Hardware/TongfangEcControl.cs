@@ -4,8 +4,8 @@ using MROToolkit.Helpers;
 
 namespace MROToolkit.Hardware;
 
-/// <summary>EC 控制模式通道：只走 ACPIDriver H2RAM，不扫描 EC 端口。</summary>
-internal static class GcuEcExperimental
+/// <summary>TongfangEC 本地 EC 通道：只走 ACPIDriver H2RAM，不扫描 EC 端口。</summary>
+internal static class TongfangEcControl
 {
     private const int ModeIndexAddress = 1963;
     private const int TriggerAddress = 1895;
@@ -37,8 +37,8 @@ internal static class GcuEcExperimental
     private const int FanRampAddress = 1927;
     private static int _probeLogged;
 
-    /// <summary>EC 控制模式是否生效。</summary>
-    internal static bool Enabled => GcuEcMode.IsEcMode;
+    /// <summary>TongfangEC 是否生效。</summary>
+    internal static bool Enabled => TongfangControlModeService.IsEcMode;
 
     /// <summary>EC 本地灯带可用。</summary>
     internal static bool LocalLightbar => Enabled && IteLightingLocal.HasLightbar;
@@ -59,11 +59,8 @@ internal static class GcuEcExperimental
     /// <summary>EC 本地快捷键可用。</summary>
     internal static bool LocalQuickSwitch => Enabled;
 
-    /// <summary>显式选择 EC 时直接进入 EC-only，不等待 GCU 连接。</summary>
-    internal static bool DirectMode =>
-        GcuEcMode.IsDirectConfigured
-        || (GcuEcMode.IsTongfangEcModeScope(BackendRouter.CurrentIdentity)
-            && string.Equals(Environment.GetEnvironmentVariable("LM_GCU_EC_DIRECT"), "1", StringComparison.Ordinal));
+    /// <summary>显式请求 TongfangEC（环境变量优先于配置）时直接进入 EC-only，不等待 GCU 连接。</summary>
+    internal static bool DirectMode => TongfangControlModeService.IsEcRequestedExplicitly;
 
     internal static void LogCurrentState(string reason)
     {
@@ -71,16 +68,28 @@ internal static class GcuEcExperimental
         {
             return;
         }
+        MachineIdentity identity = BackendRouter.CurrentIdentity;
+        if (identity.IsIntelNuc || identity.IsUmi)
+        {
+            // NUC/UMI 的档位字节语义与同方不同：回读按 NucPerformanceMode 解码，日志也不套同方判据。
+            bool nucRead = NucPerformanceMode.TryReadVisualMode(out int nucVisual);
+            bool rawRead = AcpiDriverEc.TryReadByte(ModeIndexAddress, out byte nucMode);
+            bool customRead = AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte nucCustom);
+            Logger.WriteError(rawRead
+                ? $"[nuc-ec] 探针（{reason}）：1963=0x{nucMode:X2} 1798={(customRead ? "0x" + nucCustom.ToString("X2") : "--")} 直读模式={(nucRead ? nucVisual.ToString() : "--")}"
+                : "[nuc-ec] 探针失败：ACPIDriver EC 读取不可用");
+            return;
+        }
         if (AcpiDriverEc.TryReadByte(ModeIndexAddress, out byte mode)
             && AcpiDriverEc.TryReadByte(TriggerAddress, out byte trigger)
             && AcpiDriverEc.TryReadByte(TurboTriggerAddress, out byte turbo))
         {
             TryReadVisualMode(out int visual);
-            Logger.WriteError($"[gcu-ec] 探针（{reason}）：1963=0x{mode:X2} 1895=0x{trigger:X2} 1115=0x{turbo:X2} 直读模式={visual}");
+            Logger.WriteError($"[tongfang-ec] 探针（{reason}）：1963=0x{mode:X2} 1895=0x{trigger:X2} 1115=0x{turbo:X2} 直读模式={visual}");
         }
         else
         {
-            Logger.WriteError("[gcu-ec] 探针失败：ACPIDriver EC 读取不可用");
+            Logger.WriteError("[tongfang-ec] 探针失败：ACPIDriver EC 读取不可用");
         }
     }
 
@@ -101,9 +110,12 @@ internal static class GcuEcExperimental
 
     /// <summary>机型身份里带「无界」/WUJIE 的整机；仅在未声明独立性能键时交还固件。</summary>
 
-    /// <summary>后端路由判定为同方家族（含 EC-only 同方）。</summary>
-    private static bool TongfangFamily()
-        => MROToolkit.Hardware.BackendRouter.CurrentIdentity.TongfangFamily;
+    /// <summary>走同方 EC 通道的机型（同方家族与 NUC/UMI），性能键才需要 AP 位接管。</summary>
+    private static bool SupportsApNotify()
+    {
+        var identity = MROToolkit.Hardware.BackendRouter.CurrentIdentity;
+        return identity.TongfangFamily || identity.IsIntelNuc;
+    }
     internal static bool NoIndependentPerfKey()
     {
         var caps = MROToolkit.Contracts.MechrevoDeviceCapabilities.Current;
@@ -114,8 +126,8 @@ internal static class GcuEcExperimental
 
     internal static bool TryEnableHotkeyNotify()
     {
-        // 这套按键上报只对同方家族的 EC 有效：其它家族不碰 0x1857。
-        if (!TongfangFamily())
+        // 这套按键上报只对同方 EC 通道有效：其它家族不碰 0x1857。
+        if (!SupportsApNotify())
         {
             Logger.WriteLineIfChanged("hotkey-notify-family", "[hotkey] 非同方家族 ⇒ 不接管 AP 位");
             return false;
@@ -339,7 +351,7 @@ internal static class GcuEcExperimental
             bool clampSaysSilent = (clampMode & 0xF0) == 0xA0;
             if (!(customLatch && selfCustom) && !clampSaysSilent && modeSaysTurbo != clampSaysTurbo)
             {
-                Logger.WriteErrorIfChanged("ec-mode-conflict-" + mode + "-" + clamp, "[gcu-ec] 档位判据冲突：mode=0x" + mode.ToString("X2") + " clamp=0x" + clamp.ToString("X2") + " ⇒ 以 clamp 为准（判为 " + visualMode + "）");
+                Logger.WriteErrorIfChanged("ec-mode-conflict-" + mode + "-" + clamp, "[tongfang-ec] 档位判据冲突：mode=0x" + mode.ToString("X2") + " clamp=0x" + clamp.ToString("X2") + " ⇒ 以 clamp 为准（判为 " + visualMode + "）");
             }
             // 自定义档兜底：本程序刚写过自定义、而硬件回读还没跟上时，仍按自定义显示；60 秒后以硬件为准。
             if (visualMode != 3 && System.Threading.Volatile.Read(ref _selfCustomMode) != 0)
@@ -374,7 +386,7 @@ internal static class GcuEcExperimental
                     visualMode = 0;
                 }
             }
-            Logger.WriteErrorIfChanged("gcu-ec-visual-raw", "[gcu-ec] 视觉档读回 mode=0x" + mode.ToString("X2") + " turbo=0x" + turbo.ToString("X2") + " custom=0x" + custom.ToString("X2") + " clamp=0x" + clamp.ToString("X2") + " quiet=" + (quietKnown ? "0x" + quietMode.ToString("X2") : "--") + " ⇒ " + visualMode);
+            Logger.WriteErrorIfChanged("tongfang-ec-visual-raw", "[tongfang-ec] 视觉档读回 mode=0x" + mode.ToString("X2") + " turbo=0x" + turbo.ToString("X2") + " custom=0x" + custom.ToString("X2") + " clamp=0x" + clamp.ToString("X2") + " quiet=" + (quietKnown ? "0x" + quietMode.ToString("X2") : "--") + " ⇒ " + visualMode);
             if (_lastReadVisual < 0)
             {
                 _lastReadVisual = visualMode;
@@ -382,7 +394,7 @@ internal static class GcuEcExperimental
             else if (_lastReadVisual != visualMode)
             {
                 bool self = SelfWroteRecently();
-                Logger.WriteError("[gcu-ec] 视觉档 " + _lastReadVisual + " → " + visualMode
+                Logger.WriteError("[tongfang-ec] 视觉档 " + _lastReadVisual + " → " + visualMode
                     + (self ? "（本程序近期写过 EC）" : "（本程序近期未写 EC ⇒ 外部改档：GCU 服务/固件）")
                     + (GcuServiceProcessRunning() ? " · GCU 进程在跑" : ""));
                 _lastReadVisual = visualMode;
@@ -487,8 +499,8 @@ internal static class GcuEcExperimental
         if (PlSwitch("customFlag"))
         {
             bool gate = AcpiDriverEc.TryWriteByte(CustomModeFlagAddress, 65);
-            Logger.WriteErrorIfChanged("gcu-ec-custom-gate-only",
-                "[gcu-ec] 自定义门控 0x706 ← 0x41 " + (gate ? "成功" : "失败"));
+            Logger.WriteErrorIfChanged("tongfang-ec-custom-gate-only",
+                "[tongfang-ec] 自定义门控 0x706 ← 0x41 " + (gate ? "成功" : "失败"));
             ok &= gate;
         }
         if (PlSwitch("modeIndex") && AcpiDriverEc.TryReadByte(ModeIndexAddress, out byte currentMode))
@@ -496,8 +508,8 @@ internal static class GcuEcExperimental
             // bit4=渲染/性能位；bit7-5 是灯效亮度档、bit0 是使能位，一律保留。
             byte target = (byte)((currentMode & 0xE0) | 0x10 | (currentMode & 0x01));
             bool modeOk = AcpiDriverEc.TryWriteByte(ModeIndexAddress, target);
-            Logger.WriteErrorIfChanged("gcu-ec-custom-mode-only",
-                "[gcu-ec] 自定义模式字节 0x7AB ← 0x" + target.ToString("X2") + (modeOk ? " 成功" : " 失败"));
+            Logger.WriteErrorIfChanged("tongfang-ec-custom-mode-only",
+                "[tongfang-ec] 自定义模式字节 0x7AB ← 0x" + target.ToString("X2") + (modeOk ? " 成功" : " 失败"));
             ok &= modeOk;
         }
         return ok;
@@ -510,7 +522,8 @@ internal static class GcuEcExperimental
             + "|" + (caps.SystemFamily ?? string.Empty) + "|" + (caps.SystemSku ?? string.Empty)).ToUpperInvariant();
         return text.Contains("WUJIE") || text.Contains("无界");
     }
-    internal static bool TryApplyMode(int visualMode, out string detail)
+    internal static bool TryApplyMode(int visualMode, out string detail, bool includeVendorLighting = true,
+        bool assumeFirmwareCustomSlot = false)
     {
         detail = "";
         if (!Enabled)
@@ -525,7 +538,8 @@ internal static class GcuEcExperimental
         // 当前设备固件没有自定义档位：自定义只由软件记忆表达，不能落到 EC 档位字节上。
         // 自定义档的档位/功耗字节当前设备由软件记忆表达，不落到 EC 上；
         // 但门控字节 0x706 必须写 —— 它同时是风扇曲线的门控（实测）。
-        if (visualMode == 3 && (NoFirmwareCustomSlot() || !PerformanceModeDeclaresEc()))
+        if (visualMode == 3 && !assumeFirmwareCustomSlot
+            && (NoFirmwareCustomSlot() || !PerformanceModeDeclaresEc()))
         {
             // 自定义档的档位/功耗字节当前设备由软件记忆表达，不写；但门控字节必须写：
         // 它同时是风扇曲线的门控：不置位的话自定义曲线下发不生效。
@@ -551,7 +565,7 @@ internal static class GcuEcExperimental
             bool leavingCustom = visualMode != 3 && memoryWasCustom;
             if (visualMode != 3 && !memoryWasCustom && flagReadable && (flagBefore & 0x3F) != 0)
             {
-                Logger.WriteErrorIfChanged("gcu-ec-custom-latch", "[gcu-ec] 自定义门控回读 0x" + flagBefore.ToString("X2") + "（记忆里不是自定义）⇒ 按内置档处理，写档后清一次");
+                Logger.WriteErrorIfChanged("tongfang-ec-custom-latch", "[tongfang-ec] 自定义门控回读 0x" + flagBefore.ToString("X2") + "（记忆里不是自定义）⇒ 按内置档处理，写档后清一次");
             }
             byte target = visualMode is 1 or 3 ? (byte)0x10 : (byte)0x00;
             byte mode = (byte)((currentMode & 0xE0) | (target & 0x1E) | (currentMode & 0x01));
@@ -588,12 +602,12 @@ internal static class GcuEcExperimental
                 {
                     byte quietTarget = (byte)((quietCurrent & 0xFB) | (visualMode == 2 ? 0x04 : 0x00));
                     quietWrite = quietTarget == quietCurrent || AcpiDriverEc.TryWriteByte(QuietModeAddress, quietTarget);
-                    Logger.WriteErrorIfChanged("gcu-ec-quiet-bit", "[gcu-ec] 节能开关 0x" + quietCurrent.ToString("X2") + " ⇒ 0x" + quietTarget.ToString("X2") + "（" + (visualMode == 2 ? "节能" : "非节能") + "）write=" + quietWrite);
+                    Logger.WriteErrorIfChanged("tongfang-ec-quiet-bit", "[tongfang-ec] 节能开关 0x" + quietCurrent.ToString("X2") + " ⇒ 0x" + quietTarget.ToString("X2") + "（" + (visualMode == 2 ? "节能" : "非节能") + "）write=" + quietWrite);
                 }
                 else
                 {
                     quietWrite = false;
-                    Logger.WriteErrorIfChanged("gcu-ec-quiet-bit", "[gcu-ec] 节能开关位读取失败，本次未写");
+                    Logger.WriteErrorIfChanged("tongfang-ec-quiet-bit", "[tongfang-ec] 节能开关位读取失败，本次未写");
                 }
             }
             // 写入顺序：节能开关 → 风扇 clamp → 自定义档标记 → 模式字节 → trigger → turbo 标记。
@@ -623,8 +637,8 @@ internal static class GcuEcExperimental
                     bool slotR1 = AcpiDriverEc.TryReadByte(EcPlCustom.RegisterPl1, out byte slotNow1);
                     bool slotR2 = AcpiDriverEc.TryReadByte(EcPlCustom.RegisterPl2, out byte slotNow2);
                     builtInSlotsWrite = slotW1 && slotW2;
-                    Logger.WriteErrorIfChanged("gcu-ec-builtin-pl",
-                        "[gcu-ec] 内置档槽值 " + tierKey + " 写 " + tierPl1 + "/" + tierPl2 + " W ⇒ 回读 "
+                    Logger.WriteErrorIfChanged("tongfang-ec-builtin-pl",
+                        "[tongfang-ec] 内置档槽值 " + tierKey + " 写 " + tierPl1 + "/" + tierPl2 + " W ⇒ 回读 "
                         + (slotR1 ? slotNow1.ToString() : "读取失败") + "/" + (slotR2 ? slotNow2.ToString() : "读取失败") + " W");
                 }
             }
@@ -639,11 +653,11 @@ internal static class GcuEcExperimental
             if (visualMode == 3)
             {
                 // 自定义档白灯 + 自定义风扇隔离
-                if (AcpiDriverEc.TryReadByte(1830, out byte ac))
+                if (includeVendorLighting && AcpiDriverEc.TryReadByte(1830, out byte ac))
                 {
                     AcpiDriverEc.TryWriteByte(1830, (byte)(ac | 0x80));
                 }
-                if (AcpiDriverEc.TryReadByte(1831, out byte cam))
+                if (includeVendorLighting && AcpiDriverEc.TryReadByte(1831, out byte cam))
                 {
                     AcpiDriverEc.TryWriteByte(1831, (byte)(cam | 0x40));
                 }
@@ -655,7 +669,7 @@ internal static class GcuEcExperimental
                 {
                     customWrite = AcpiDriverEc.TryWriteByte(CustomModeFlagAddress, 65);
                     bool customReadBack = AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte customRaw);
-                    Logger.WriteErrorIfChanged("gcu-ec-custom-flag", "[gcu-ec] 自定义标志写后 0x" + (customReadBack ? customRaw.ToString("X2") : "读取失败"));
+                    Logger.WriteErrorIfChanged("tongfang-ec-custom-flag", "[tongfang-ec] 自定义标志写后 0x" + (customReadBack ? customRaw.ToString("X2") : "读取失败"));
                 }
             }
             else
@@ -665,11 +679,11 @@ internal static class GcuEcExperimental
                 {
                     customWrite = AcpiDriverEc.TryWriteByte(CustomModeFlagAddress, 64);
                 }
-                if (AcpiDriverEc.TryReadByte(1830, out byte ac))
+                if (includeVendorLighting && AcpiDriverEc.TryReadByte(1830, out byte ac))
                 {
                     whiteLedWrite &= AcpiDriverEc.TryWriteByte(1830, (byte)(ac & ~0x80));
                 }
-                if (AcpiDriverEc.TryReadByte(1831, out byte cam))
+                if (includeVendorLighting && AcpiDriverEc.TryReadByte(1831, out byte cam))
                 {
                     whiteLedWrite &= AcpiDriverEc.TryWriteByte(1831, (byte)(cam & ~0x40));
                 }
@@ -695,7 +709,7 @@ internal static class GcuEcExperimental
                     if (AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte clearedFlag))
                     {
                         customCleared &= (clearedFlag & 0x3F) == 0;
-                        Logger.WriteErrorIfChanged("gcu-ec-custom-clear", "[gcu-ec] 自定义使能位回读 0x" + clearedFlag.ToString("X2")
+                        Logger.WriteErrorIfChanged("tongfang-ec-custom-clear", "[tongfang-ec] 自定义使能位回读 0x" + clearedFlag.ToString("X2")
                             + (customCleared ? "（使能位已清）" : "（仍被锁存，需检查写序）"));
                     }
                 }
@@ -725,13 +739,13 @@ internal static class GcuEcExperimental
                     ScheduleCustomFlagRecheck();
                 }
             }
-            Logger.WriteError("[gcu-ec] EC 模式切换 " + technical + " ⇒ " + (modeOk && triggerOk && clampOk ? "OK" : "FAIL"));
+            Logger.WriteError("[tongfang-ec] EC 模式切换 " + technical + " ⇒ " + (modeOk && triggerOk && clampOk ? "OK" : "FAIL"));
             return modeWrite && triggerWrite && turboWrite && clampWrite && customWrite && modeOk && triggerOk && clampOk;
         }
         catch (Exception ex)
         {
             detail = ex.GetType().Name + " " + ex.Message;
-            Logger.WriteError("[gcu-ec] EC 模式切换异常：" + detail);
+            Logger.WriteError("[tongfang-ec] EC 模式切换异常：" + detail);
             return false;
         }
     }
@@ -750,13 +764,13 @@ internal static class GcuEcExperimental
                     {
                         bool cleared = AcpiDriverEc.TryWriteByte(CustomModeFlagAddress, 64);
                         bool readBack = AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte after);
-                        Logger.WriteError("[gcu-ec] 离开自定义复查：1.5s 后被锁回 0x" + flag.ToString("X2")
+                        Logger.WriteError("[tongfang-ec] 离开自定义复查：1.5s 后被锁回 0x" + flag.ToString("X2")
                             + "（再次清除=" + cleared + "，回读=" + (readBack ? "0x" + after.ToString("X2") : "读取失败") + "）");
                     }
                 }
                 catch (Exception ex)
                 {
-                    Logger.WriteError("[gcu-ec] 离开自定义复查失败：" + ex.GetType().Name + " " + ex.Message);
+                    Logger.WriteError("[tongfang-ec] 离开自定义复查失败：" + ex.GetType().Name + " " + ex.Message);
                 }
                 finally
                 {
@@ -766,7 +780,7 @@ internal static class GcuEcExperimental
         }
         catch (Exception ex)
         {
-            Logger.WriteError("[gcu-ec] 离开自定义复查排程失败：" + ex.GetType().Name + " " + ex.Message);
+            Logger.WriteError("[tongfang-ec] 离开自定义复查排程失败：" + ex.GetType().Name + " " + ex.Message);
         }
     }
 }

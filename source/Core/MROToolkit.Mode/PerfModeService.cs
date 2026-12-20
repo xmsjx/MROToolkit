@@ -1190,7 +1190,7 @@ internal sealed class PerfModeService
 		MechrevoHw hw = _hw;
 		// EC 直连（GCU 不可用、走本地 ACPI/EC）：档位与本地参数仍可应用，不按"GCU 未连接"拒绝。
 		// SMU 机型（无界/星耀 APU）不算 EC 直连应用：它们的自定义只走 SMU，不碰 EC 档位/门控。
-		bool ecLocalOnly = MROToolkit.Hardware.GcuEcMode.IsEcMode && (hw == null || !hw.IsGcuConnected)
+		bool ecLocalOnly = MROToolkit.Hardware.TongfangControlModeService.IsEcMode && (hw == null || !hw.IsGcuConnected)
 			&& hw != null && !hw.CustomModeIsLocalOnly;
 		// （无界 APU）：无 GCU 也可走当前设备 SMU 应用/启动恢复 ⇒ 连接判据放宽（其它机型不变）
 		bool ip3SmuUnavailable = hw?.IsIp3Mold == true && mode.IsCustom && !hw.Ip3AmdSmuApu;
@@ -1255,7 +1255,7 @@ internal sealed class PerfModeService
 				};
 			}
 		}
-		// 纯当前设备 SMU 路径：规划器不生成任何 GCU 模式/固件档步骤；这里落一行去重日志（默认可见）
+		// 纯当前设备 SMU 路径：规划器不生成任何 TongfangGCU/固件档步骤；这里落一行去重日志（默认可见）
 		if (caps.WujieSmuLocalOnly && mode.IsCustom)
 		{
 			string wujieLog = "[perfmode] 无界 APU：应用自定义 ⇒ 跳过 GCU 性能模式下发（仅本机 SMU：PL1="
@@ -1976,7 +1976,7 @@ internal sealed class PerfModeService
 		{
 			return;
 		}
-		if (!hw.IsConnected && !hw.IsGcuConnected && !MROToolkit.Hardware.GcuEcMode.IsEcMode && !hw.SmuCustomApu)
+		if (!hw.IsConnected && !hw.IsGcuConnected && !MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !hw.SmuCustomApu)
 		{
 			Logger.WriteLine("[perfmode] 开机重放：后端未就绪 ⇒ 跳过（固件回读=" + hw.OperatingMode + "）");
 			return;
@@ -2070,7 +2070,7 @@ internal sealed class PerfModeService
 			? (outcome!.Steps.Count == 0 ? "已选择本机档位，无参数步骤" : "已处理档位恢复")
 			: "档位恢复未完成";
 		Logger.WriteLine($"[perfmode] 开机重放：{replayResult}（意图={mode.Id}）· {outcome?.Describe() ?? "无下发结果"}");
-		bool bootRoutingReady = MROToolkit.Hardware.GcuEcMode.IsEcMode || hw.IsGcuConnected;
+		bool bootRoutingReady = MROToolkit.Hardware.TongfangControlModeService.IsEcMode || hw.IsGcuConnected;
 		// SMU 自定义档由软件管理，固件回报的是当前底档。
 		if (ok && bootRoutingReady && !(mode.IsCustom && hw.SmuCustomApu))
 		{
@@ -2112,7 +2112,7 @@ internal sealed class PerfModeService
 				Logger.WriteLine("[perfmode] 启动档位对账：意图已变为 " + intentNow + " ⇒ 不覆盖");
 				return;
 			}
-			bool ecRoute = MROToolkit.Hardware.GcuEcMode.IsEcMode && !hw.IsGcuConnected;
+			bool ecRoute = MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !hw.IsGcuConnected;
 			if (!ecRoute && !await ReadGcuBootModeAsync(hw).ConfigureAwait(false))
 			{
 				Logger.WriteLine("[perfmode] 启动档位对账：GCU 档位读不到 ⇒ 跳过");
@@ -2902,7 +2902,7 @@ internal sealed class PerfModeService
 				// 照它写记忆会让界面在切到 EC 之后自己跳到自定义档（风扇 / 功耗其实还是内置档）。
 				// 记忆本来就在自定义档时不拦（外部真的换到另一个自定义槽仍跟随），只拦「内置档被残留位拉去自定义」。
 				bool memoryIsBuiltIn = ActiveModeId == null || !ActiveModeId.StartsWith("custom", StringComparison.OrdinalIgnoreCase);
-				if (perfModeDefinition.IsCustom && memoryIsBuiltIn && MROToolkit.Hardware.GcuEcMode.IsEcMode && !_hw.IsGcuConnected)
+				if (perfModeDefinition.IsCustom && memoryIsBuiltIn && MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !_hw.IsGcuConnected)
 				{
 					Logger.WriteLine("PerfModes: " + reason + "：EC 直控回读为自定义档（自定义位残留）⇒ 不覆盖档位记忆（保留 " + ActiveModeId + "）");
 					return;

@@ -88,7 +88,7 @@ public partial class LightEditorWindow : Window
                 // EC 模式的同方单区键盘与 NUC 单区同一套 EC 写法。
                 || MROToolkit.Desktop.Services.WpfBackend.EcKbdIsSingleZone);
         _hideSpeedForNucLightbar = string.Equals(topic, "HidLightbar/Ctrl", StringComparison.Ordinal)
-            && WpfBackend.MachineIsNucUmiFamily;
+            && WpfBackend.MachineUsesUmiLightbar;
         Title = title;
         TitleText.Text = title;
         bool gen40 = WpfBackend.HasHardware
@@ -1265,10 +1265,10 @@ public partial class LightEditorWindow : Window
             else if (power)
             {
                 bool nucLightbar = string.Equals(_topic, "HidLightbar/Ctrl", StringComparison.Ordinal)
-                    && WpfBackend.MachineIsNucUmiFamily;
+                    && WpfBackend.MachineUsesUmiLightbar;
                 if (nucLightbar)
                 {
-                    // NUC/UMI 灯带走本地 ACPI 通道；XAML 编辑器原来走 GCU service，
+                    // NUC X15 专用灯带走本地 ACPI 通道；XAML 编辑器原来走 GCU service，
                     // 彩虹/混色的亮度和颜色根本没下发。
                     MROToolkit.Desktop.Services.WpfBackend.NucLightbarSetPower(true);
                     if (!powerWasOn)
@@ -1277,6 +1277,12 @@ public partial class LightEditorWindow : Window
                     }
                     System.Drawing.Color nucColor = System.Drawing.Color.FromArgb(_colorArgb);
                     ok = MROToolkit.Desktop.Services.WpfBackend.NucLightbarSetEffect(effect, nucColor, _light);
+                }
+                else if (WpfBackend.MachineIsNucUmiFamily
+                    && string.Equals(_topic, "HidLightbar/Ctrl", StringComparison.Ordinal))
+                {
+                    // 其它 NUC/UMI 灯带走同方通用通道（USB 7001 或 EC 直连）。
+                    ok = WpfBackend.LocalTongfangLightbarApply(effect, true, _light, _speed, _colorArgb, out _);
                 }
                 else
                 {
@@ -1295,10 +1301,14 @@ public partial class LightEditorWindow : Window
             else
             {
                 bool nucLightbarOff = string.Equals(_topic, "HidLightbar/Ctrl", StringComparison.Ordinal)
-                    && WpfBackend.MachineIsNucUmiFamily;
+                    && WpfBackend.MachineUsesUmiLightbar;
+                bool umiGeneralLightbarOff = string.Equals(_topic, "HidLightbar/Ctrl", StringComparison.Ordinal)
+                    && WpfBackend.MachineIsNucUmiFamily && !WpfBackend.MachineUsesUmiLightbar;
                 ok = nucLightbarOff
                     ? MROToolkit.Desktop.Services.WpfBackend.NucLightbarSetPower(false)
-                    : service != null && await service.SetLightPower(_topic, false);
+                    : umiGeneralLightbarOff
+                        ? WpfBackend.LocalTongfangLightbarApply("Single", false, 0, 0, _colorArgb, out _)
+                        : service != null && await service.SetLightPower(_topic, false);
             }
             if (ok)
             {

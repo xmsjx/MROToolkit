@@ -205,14 +205,14 @@ public partial class App : Application
             FrameworkElement.LoadedEvent, new RoutedEventHandler(ComboLoaded), true);
         EventManager.RegisterClassHandler(typeof(Window), UIElement.PreviewMouseWheelEvent,
             new MouseWheelEventHandler(WindowPreviewMouseWheel), true);
-        // GCU 预热窗口：首次安装本程序 / 首次装载 GCU / 从 EC 切回 GCU 后 5 分钟内，
-        // GCU 未就绪属正常，不作为故障上报。
-        if (MROToolkit.Desktop.Services.WpfBackend.IsTongfangFamily)
+        // GCU 预热窗口：首次安装本程序 / 首次装载 GCU / 从 TongfangEC 切回 TongfangGCU 后 5 分钟内，
+        // GCU 未就绪属正常，不作为故障上报（只对提供 TongfangGCU 的机型）。
+        if (MROToolkit.Desktop.Services.WpfBackend.SupportsGcuControlMode)
         {
             MROToolkit.Desktop.Services.WpfBackend.BeginGcuWarmupOnStartup();
         }
         // 官方控制台对齐放在最前面：EC 模式下如果官方 GCU 还开着（界面/服务），先关掉，
-        // 避免它和本地 EC 抢档位/按键；GCU 模式下只关界面（开了隔离时）。
+        // 避免它和本地 EC 抢档位/按键；TongfangGCU下只关界面（开了隔离时）。
         _ = System.Threading.Tasks.Task.Run(() =>
         {
             try
@@ -392,7 +392,7 @@ public partial class App : Application
                 : null;
         try
         {
-            if (MROToolkit.Desktop.Services.WpfBackend.IsTongfangFamily)
+            if (MROToolkit.Desktop.Services.WpfBackend.SupportsGcuControlMode)
             {
                 Logger.WriteError("[gcu-ready] 载荷=" + (MROToolkit.Desktop.Services.WpfBackend.GcuPayloadMissing ? "缺失" : "存在")
                     + " · " + MROToolkit.Desktop.Services.WpfBackend.GcuPayloadDetail

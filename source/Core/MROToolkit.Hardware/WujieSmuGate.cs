@@ -91,7 +91,7 @@ internal static class WujieSmuGate
 				return false;
 			}
 			WujieSmuVerdict verdict = Evaluate();
-			// 无界机型保持原判据（避免 WJ 载荷同时命中时把无界当星耀）
+			// 无界机型保持原判据（避免把无界机型当成星耀）
 			return !verdict.IsWujie && verdict.IsAmd && !verdict.HasNvidia;
 		}
 		catch

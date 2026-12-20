@@ -103,6 +103,11 @@ internal static class LightingStartupRestore
             }
             await RestoreKeyboardAsync(hw).ConfigureAwait(false);
             if (WpfBackend.IsLightingTemporarilySuspended || IsLightOffOnBatteryNow()) return;
+            if (!await WaitForGcuLightbarReadyAsync(hw).ConfigureAwait(false))
+            {
+                Logger.WriteError("[light-restore] GCU 灯带尚未初始化（占位状态）⇒ 本次跳过灯带与联动灯效重放");
+                return;
+            }
             bool sharedLightbar = IsSamePhysicalLightbar(hw);
             await RestoreChannelAsync(hw, LightbarTopic, FeatureId.Lightbar, StripUiKey, WpfStrings.LightChannelLightbar).ConfigureAwait(false);
             if (!sharedLightbar)
@@ -117,6 +122,33 @@ internal static class LightingStartupRestore
     }
 
     internal static bool SharesLightbar => IsSamePhysicalLightbar(WpfBackend.HwOrProgram);
+
+    /// <summary>
+    /// 等待 GCU 完成灯带初始化。GCU 正在初始化时会先返回 type=Normal 的占位状态；
+    /// 此时不继续重放，避免向尚未创建的灯带对象下发效果。
+    /// 如果后端完全没有灯带状态上报能力，则保持原有行为直接继续。
+    /// </summary>
+    private static async Task<bool> WaitForGcuLightbarReadyAsync(MechrevoHw hw)
+    {
+        if (!hw.IsGcuConnected || FeatureGate.Get(FeatureId.Lightbar, hw).Channel != BackendChannel.Gcu)
+        {
+            return true;
+        }
+        int placeholderAttempts = 0;
+        for (int attempt = 0; attempt < 40; attempt++)
+        {
+            if (hw.HasResolvedLightbarType)
+            {
+                return true;
+            }
+            if (hw.LightbarStatusPlaceholderSeen && ++placeholderAttempts >= 15)
+            {
+                return false;
+            }
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+        return true;
+    }
 
     private static bool IsSamePhysicalLightbar(MechrevoHw? hw)
     {
@@ -217,13 +249,13 @@ internal static class LightingStartupRestore
         //   开机时灯控还没初始化完（Active 可能还是 false），这里先按单区判据把通道路径定下来，
         //   保证记住的是“关”时启动也真的把灯关掉。
         bool singleZoneKeyboard = NucKeyboardLighting.IsSingleZone();
-        if (singleZoneKeyboard && !GcuEcKeyboard.Active)
+        if (singleZoneKeyboard && !TongfangEcKeyboard.Active)
         {
-            GcuEcKeyboard.MarkActive();
+            TongfangEcKeyboard.MarkActive();
         }
-        if (GcuEcKeyboard.Active)
+        if (TongfangEcKeyboard.Active)
         {
-            ok = GcuEcKeyboard.ApplyFromSettings(saved.Effect, saved.PowerOn, WpfBackend.MapPercentToLevel(saved.RestoreBrightnessPercent));
+            ok = TongfangEcKeyboard.ApplyFromSettings(saved.Effect, saved.PowerOn, WpfBackend.MapPercentToLevel(saved.RestoreBrightnessPercent));
         }
         else if (EcKeyboardLight.IsChannelAvailable())
         {
@@ -295,9 +327,9 @@ internal static class LightingStartupRestore
     {
         try
         {
-            if (hw.IsNucUmiFamily && string.Equals(topic, LightbarTopic, StringComparison.Ordinal))
+            if (hw.UsesUmiLightbar && string.Equals(topic, LightbarTopic, StringComparison.Ordinal))
             {
-                // UMI 灯带：当前设备 EC/固件写 + 回读，先开关再效果（与 BackendProbe 同一顺序）。
+                // NUC X15 专用灯带：当前设备 EC/固件写 + 回读，先开关再效果（与 BackendProbe 同一顺序）。
                 bool powerOk = UmiLightbar.SetPower(saved.PowerOn);
                 if (powerOk && saved.PowerOn)
                 {

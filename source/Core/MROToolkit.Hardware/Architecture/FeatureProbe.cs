@@ -72,9 +72,9 @@ internal sealed record FeatureProbe(
 			AcpiDisplaySwitch.LocalDimmingSupportCached,
 			AcpiDisplaySwitch.LcdOverdriveSupportCached,
 			// 键盘类型探测过就给出结论（不看 EC 模式开关）；否则 null = 不表态（回退旧判据）。
-			GcuEcKeyboard.KindProbed ? GcuEcKeyboard.ControllableProbed : (bool?)null,
+			TongfangEcKeyboard.KindProbed ? TongfangEcKeyboard.ControllableProbed : (bool?)null,
 			hw.IteCapability,
-			GcuEcKeyboard.KindProbed ? GcuEcKeyboard.Kind.ToString() : "",
+			TongfangEcKeyboard.KindProbed ? TongfangEcKeyboard.Kind.ToString() : "",
 			caps != null && caps.DgpuDirect,
 			caps != null && caps.GpuHotSwap,
 			caps != null && caps.IgpuOnly,

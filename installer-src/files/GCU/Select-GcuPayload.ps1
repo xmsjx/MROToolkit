@@ -1,14 +1,15 @@
-#Requires -Version 5.1
-# 「base + 覆盖层树」改成「5 个独立完整 7z」，安装期由 Install-Gcu.ps1 按选中变体解压并【直接】
+﻿#Requires -Version 5.1
+# 「base + 覆盖层树」改成「3 个独立完整 7z」，安装期由 Install-Gcu.ps1 按选中变体解压并【直接】
 # 落到
 # {app}\GCU\AiStoneService\...
 # C:\Program Files\L-Mechrevo\GCU\AiStoneService\ 而不是 shard，而 payload 应该作为临时文件
-# 而不是安装到安装目录里面」）： 不再有 {app}\GCU\payload\<变体名>\ 这一层；4 个 7z 与
+# 而不是安装到安装目录里面」）： 不再有 {app}\GCU\payload\<变体名>\ 这一层；3 个 7z 与
 # 7za.exe 是安装期临时文件（[Files] Flags: dontcopy -> {tmp} -> 解压完即删），装完不留。
 # 所有变体统一落成 AiStoneService（30 在包内叫 UniwillService，落地时改名，
 # 见 Install-Gcu.ps1 的 Get-GcuServiceLeafName 及其理由注释）。
-# ASCII-only by design (no BOM): Windows PowerShell 5.1 reads a .ps1 as ANSI unless it has a
-# BOM, and this file runs both from the installer and by hand on GBK systems.
+# UTF-8 with BOM by design: this file contains Chinese comments. Windows PowerShell 5.1 reads a
+# BOM-less .ps1 as ANSI; on double-byte code pages (GBK) UTF-8 bytes can swallow the following
+# newline or brace and break parsing, so the BOM must be kept.
 #
 # ===========================================================================
 # Naming conventions produced by Get-GcuPayloadArchive / Resolve-GcuVariant
@@ -17,7 +18,6 @@
 # '30' - 30-series
 # '40' - 40-series (40B removed: 40-series is ONLY '40' now)
 # '50' - 50-series
-# 'WJXY' - the special variant for XINGYAO / LNL machines
 # Guest-facing strings: never emit raw keys; use the GcuVariantDisplay table.
 
 param(
@@ -40,36 +40,13 @@ $ErrorActionPreference = $ErrorActionPreference
 Set-StrictMode -Version 2.0
 
 # ===========================================================================
-# Machine-model judge: XINGYAO / LNL => the special WJ variant.
-# Owner rule (): if the machine string contains XINGYAO or LNL, go WJ;
-# otherwise fall through to the normal 30/40/50 judge. Never silently pick a variant:
-# an unparseable model is logged and judged by the legacy rules.
+# Machine-model helper: best-effort local read for logging / diagnostics.
+# Variant selection is decided only by the 30/40/50 GPU-generation judge.
 # ===========================================================================
-$script:WJXY_KEYS = "XINGYAO", "LNL"
 $script:MACHINE_MODEL_KEYS = "Win32_ComputerSystem.Model", "Win32_BaseBoard.Product", "Win32_ComputerSystemProduct.Name", "SystemProductName"
 $script:DISPLAY_NAMES = "MECHREVO", "MECHREVO_LITE", "GM5", "UMI", "YAOSHI", "YILONG", "LONGXIN", "WUJING", "XINGYAO", "SHINN", "ZHICHENG"
 $script:MATCH_MODE = "Substring"
 $script:CANON_CASE = "IgnoreCase"
-
-function Test-WjxyMachine {
-    <#
-    .SYNOPSIS
-        True when any of the machine-model strings contains XINGYAO or LNL.
-    .DESCRIPTION
-        Owner rule (2026-10-14): XINGYAO / LNL => WJ special variant. Case-insensitive.
-        The model strings are NOT sent anywhere; they only feed the local judge.
-    #>
-    param([Parameter(Mandatory=$false)][AllowEmptyString()][string[]]$Models)
-
-    if ($null -eq $Models) { return $false }
-    foreach ($m in $Models) {
-        if ([string]::IsNullOrWhiteSpace($m)) { continue }
-        foreach ($k in $script:WJXY_KEYS) {
-            if ($m.IndexOf($k, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
-        }
-    }
-    return $false
-}
 
 function Get-MachineModelString {
     <#
@@ -91,37 +68,15 @@ function Get-MachineModelString {
     return ''
 }
 
-function Get-XingyaoEvidence {
-    <#
-    .SYNOPSIS
-        One log line describing why WJ was or was not chosen. Contains the machine string;
-        that is already present in the diagnostics log (never uploaded).
-    #>
-    param([string]$Model, [bool]$Wjxy)
-
-    $key = ''
-    if ($Wjxy) {
-        foreach ($k in $script:WJXY_KEYS) {
-            if ($Model -and $Model.IndexOf($k, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $key = $k; break }
-        }
-    }
-    return [pscustomobject]@{
-        Variant = $(if ($Wjxy) { "WJ" } else { "" })
-        Model   = $Model
-        Key     = $key
-        Reason  = $(if ($Wjxy) { "machine string contains '$key' -> WJ special variant" } else { "machine string has no WJ keyword -> legacy judge" })
-    }
-}
-
 function Resolve-GcuVariant {
     <#
     .SYNOPSIS
-        Decides the variant key. Priority: forced value, then XINGYAO/LNL, then the
-        30/40/50 judge, then the safety floor.
+        Decides the variant key. Priority: forced value, then the 30/40/50 judge,
+        then the safety floor.
     .DESCRIPTION
-        Forced values '30' / '40' / '50' / 'WJXY' bypass hardware detection. Legacy 10/16/20
+        Forced values '30' / '40' / '50' bypass hardware detection. Legacy 10/16/20
         machines use the local EC backend and do not select a GCU payload.
-        Auto never returns '40B' - that variant is gone; 40-series is '40' only. XINGYAO/LNL auto returns WJ (WJXY is only a forced alias).
+        Auto never returns '40B' - that variant is gone; 40-series is '40' only.
     #>
     param(
         [string]$Variant = "auto",
@@ -152,19 +107,8 @@ function Resolve-GcuVariant {
     }
     if ($model -eq '' -and -not $Offline) { $model = Get-MachineModelString }
 
-    $wjxy = Test-WjxyMachine -Models @($model)
-
-    if ($forced -eq "WJXY") {
-        # WJXY compatibility alias: same LNL payload as WJ.
-        $forced = "WJ"
-        $notes.Add("variant forced to WJXY (alias of WJ)") | Out-Null
-    }
-    elseif ($forced) {
+    if ($forced) {
         $notes.Add("variant forced to $forced (hardware detection bypassed)") | Out-Null
-    }
-    elseif ($wjxy) {
-        $forced = "WJ"
-        $notes.Add("machine string '$model' contains a WJ keyword -> WJ special variant") | Out-Null
     }
     else {
         $gpuGen = Get-GpuGeneration -GpuName $GpuName -GpuDeviceId $GpuDeviceId -Offline:$Offline
@@ -172,7 +116,7 @@ function Resolve-GcuVariant {
         switch ($gpuGen.Generation) {
             "UNSUPPORTED_LEGACY" { throw "Legacy 10/16/20 GCU payload is no longer supported; use the local EC backend." }
             "GEN30"   { $forced = "30";   $notes.Add("30-series -> 30 payload") | Out-Null }
-            "GEN40"   { $forced = "40";   $notes.Add("40-series -> variant 40 (payload temporarily 50.7z; 40 archive not shipped, no prompt)") | Out-Null }
+            "GEN40"   { $forced = "40";   $notes.Add("40-series -> variant 40 (40.7z when present; falls back to 50.7z)") | Out-Null }
             "GEN50"   { $forced = "50";   $notes.Add("50-series -> 50 payload") | Out-Null }
             default   { $forced = "50";   $notes.Add("GPU generation unresolved -> safety floor 50 payload (no silent guessing)") | Out-Null }
         }
@@ -201,20 +145,18 @@ function Resolve-GcuVariant {
 # directly as
 # {app}\GCU\AiStoneService\... (EVERY variant, incl. 30)
 # ===========================================================================
-$script:VariantKeys = @("30", "40", "50", "WJ", "WJXY")
+$script:VariantKeys = @("30", "40", "50")
 $script:Archives = [ordered]@{
     # inner root -> variant name mapping (the 7z internal top folder differs from the
     # variant key for two entries and must be normalised during the unpack):
     # 30.7z -> 30\UniwillService (ditto)
-    # 40.7z / 50.7z / WJXY.7z -> <name>\AiStoneService
+    # 40.7z / 50.7z -> <name>\AiStoneService
     # ServiceDir is the name INSIDE the archive (used to locate the tree to copy);
     # it is NOT the name on disk - see Install-Gcu.ps1 Get-GcuServiceLeafName.
     "30"   = [pscustomobject]@{ Variant = "30";   PayloadVariant = "30";   FileName = "30.7z";   RelPath = "payload\30.7z";   InnerRoot = "30";    ServiceDir = "UniwillService"; DisplayName = "30 series" }
-    # 40 系当前实际安装的是 50 系 GCU 载荷；注册表必须记录实际载荷版本 50，而不是机器代际 40。
-    "40"   = [pscustomobject]@{ Variant = "40";   PayloadVariant = "50";   FileName = "50.7z";   RelPath = "payload\50.7z";   InnerRoot = "50";    ServiceDir = "AiStoneService"; DisplayName = "40 series (temporary: 50 payload; 40 archive not shipped)" }
+    # 40 系：有 40.7z 用 40 载荷，没有时由 Install-Gcu.ps1 回退到 50.7z（并记录实际载荷版本）。
+    "40"   = [pscustomobject]@{ Variant = "40";   PayloadVariant = "40";   FileName = "40.7z";   RelPath = "payload\40.7z";   InnerRoot = "40";    ServiceDir = "AiStoneService"; DisplayName = "40 series" }
     "50"   = [pscustomobject]@{ Variant = "50";   PayloadVariant = "50";   FileName = "50.7z";   RelPath = "payload\50.7z";   InnerRoot = "50";    ServiceDir = "AiStoneService"; DisplayName = "50 series" }
-    "WJ"   = [pscustomobject]@{ Variant = "WJ";   PayloadVariant = "WJ";   FileName = "WJ.7z";   RelPath = "payload\WJ.7z";   InnerRoot = "WJXY"; ServiceDir = "AiStoneService"; DisplayName = "WJ special variant (LNL Wujie; default)" }
-    "WJXY" = [pscustomobject]@{ Variant = "WJXY"; PayloadVariant = "WJ";   FileName = "WJ.7z";   RelPath = "payload\WJ.7z";   InnerRoot = "WJXY"; ServiceDir = "AiStoneService"; DisplayName = "WJXY alias (compatibility)" }
 }
 
 # The archives are staged flat, one per variant, under the -StagingRoot the setup passes ({tmp}).
@@ -344,8 +286,6 @@ function Select-GcuPayload {
 # ---------------------------------------------------------------------------
 function Invoke-SelfTest {
     $cases = @(
-        @{ Name = 'XINGYAO -> WJ';               Args = @{ MachineModel = @('MECHREVO XINGYAO Series') };                          Expect = 'WJ' },
-        @{ Name = 'LNL -> WJ';                   Args = @{ MachineModel = @('EM_LNL326_V1.0.23') };                               Expect = 'WJ' },
         @{ Name = 'DEV_2C19 -> 50 (Blackwell)';   Args = @{ MachineModel = @(''); GpuDeviceId = @('PCI\VEN_10DE&DEV_2C19') };       Expect = '50' },
         @{ Name = 'DEV_2820 -> 40 (Ada)';         Args = @{ MachineModel = @(''); GpuDeviceId = @('PCI\VEN_10DE&DEV_2820') };       Expect = '40' },
         @{ Name = 'DEV_2860 -> 40 (Ada)';         Args = @{ MachineModel = @(''); GpuDeviceId = @('PCI\VEN_10DE&DEV_2860') };       Expect = '40' },
@@ -354,9 +294,10 @@ function Invoke-SelfTest {
         @{ Name = 'conflict: 40 id + 50 name';    Args = @{ MachineModel = @(''); GpuName = @('NVIDIA GeForce RTX 5060 Laptop GPU'); GpuDeviceId = @('PCI\VEN_10DE&DEV_2860') }; Expect = '40' },
         @{ Name = 'conflict: 50 id + 40 name';    Args = @{ MachineModel = @(''); GpuName = @('NVIDIA GeForce RTX 4060 Laptop GPU'); GpuDeviceId = @('PCI\VEN_10DE&DEV_2C19') }; Expect = '50' },
         @{ Name = 'no signal -> 50 safety floor'; Args = @{ MachineModel = @('') };                                                 Expect = '50' },
+        @{ Name = 'XINGYAO no dGPU -> 50';         Args = @{ MachineModel = @('MECHREVO XINGYAO Series') };                          Expect = '50' },
+        @{ Name = 'LNL no dGPU -> 50';             Args = @{ MachineModel = @('EM_LNL326_V1.0.23') };                               Expect = '50' },
         @{ Name = 'forced 40B -> 40 (retired)';   Args = @{ Variant = '40B' };                                                     Expect = '40' },
         @{ Name = 'forced 30';                    Args = @{ Variant = '30' };                                                      Expect = '30' },
-        @{ Name = 'forced WJXY alias -> WJ';      Args = @{ Variant = 'WJXY' };                                                    Expect = 'WJ' },
         @{ Name = 'unknown -Variant -> judge';    Args = @{ Variant = '99'; MachineModel = @('') };                                 Expect = '50' }
     )
     $failed = 0

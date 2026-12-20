@@ -96,4 +96,7 @@ public static class PowerInputDecoder
 		}
 		return watts.ToString();
 	}
+
+	/// <summary>0x49F bit1：官方 30 系控制台判 TurboModeSupport（是否显示狂暴档）。</summary>
+	public static bool TurboModeSupport(int raw) => raw >= 0 && (raw & 0x02) != 0;
 }

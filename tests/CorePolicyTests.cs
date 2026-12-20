@@ -189,9 +189,9 @@ public class CorePolicyTests
         var availability = BackendRouter.RouteAvailability.None with { GcuReachable = true };
 
         Assert.False(identity.Tongfang1020EcReady);
-        Assert.True(GcuEcMode.UsesDirectControlByDefault(identity));
+        Assert.True(TongfangControlModeService.UsesDirectControlByDefault(identity));
         Assert.True(OfficialConsoleIsolation.SupportsDirectTakeover(identity));
-        Assert.False(FeatureVisibility.AllowsGcuModeSelection(identity));
+        Assert.False(FeatureVisibility.AllowsControlModeSelection(identity));
         Assert.Equal(MechrevoBackendKind.TongfangEc, BackendRouter.Decide(identity, availability).Backend);
         var manifest = ModelRegistryData.Load().MatchManifest(identity, out string reason);
         Assert.Equal("tongfang-1020-ec", manifest?.Id);
@@ -218,9 +218,9 @@ public class CorePolicyTests
         Assert.True(identity.IsIntelNuc || identity.IsUmi);
         var availability = BackendRouter.RouteAvailability.None with { NucLocalReady = true, GcuReachable = true };
         Assert.Equal(MechrevoBackendKind.NucUmiLocal, BackendRouter.Decide(identity, availability).Backend);
-        Assert.True(GcuEcMode.UsesDirectControlByDefault(identity));
+        Assert.True(TongfangControlModeService.UsesDirectControlByDefault(identity));
         Assert.True(OfficialConsoleIsolation.SupportsDirectTakeover(identity));
-        Assert.False(FeatureVisibility.AllowsGcuModeSelection(identity));
+        Assert.False(FeatureVisibility.AllowsControlModeSelection(identity));
 
         var facts = new MROToolkit.Hardware.Architecture.MachineFacts(identity,
             MROToolkit.Hardware.Architecture.BackendKind.NucUmiLocal,

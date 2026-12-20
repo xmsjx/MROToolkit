@@ -17,6 +17,12 @@ internal static class PerfModeCapabilities
         {
             return true;
         }
+        if (IsNucUmi(hw))
+        {
+            // NUC/UMI 只有静音/平衡/狂暴/自定义；同方的静音狂暴档在本机不存在。
+            return mode.Kind is PerfModeKind.Silent or PerfModeKind.Balanced
+                or PerfModeKind.Turbo or PerfModeKind.Custom;
+        }
         if (IsEmdoorTwoMode(hw))
         {
             return mode.Kind is PerfModeKind.Balanced or PerfModeKind.Turbo or PerfModeKind.Custom;
@@ -44,6 +50,10 @@ internal static class PerfModeCapabilities
         MachineIdentity identity = BackendRouter.CurrentIdentity;
         return identity.WujieLnlFamily && identity.EmdoorEwmiFamily;
     }
+
+    /// <summary>NUC/UMI 家族：内置档位表与同方通用不同。</summary>
+    internal static bool IsNucUmi(MechrevoHw? hw) =>
+        hw?.IsNucUmiFamily == true || WpfBackend.MachineIsNucUmiFamily;
 
     /// <summary>两档机型判据（星耀 AMD 两档 + 亿道 EWMI 两档）。</summary>
     internal static bool UsesTwoPerformanceModes(MechrevoHw? hw) =>

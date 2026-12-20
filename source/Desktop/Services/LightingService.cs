@@ -366,7 +366,8 @@ internal sealed class LightingService : ILightingService
     {
         var probe = _backend.Probe;
         var hw = probe?.Hw;
-        if (hw is not { IsTongfangFamily: true } || !KeyboardChannelPolicy.UsesLmIdleTimer(hw))
+        // NUC/UMI 的键盘灯空闲计时不套同方 EC 这一路（改动前即如此）。
+        if (hw is not { IsTongfangFamily: true } || hw.IsNucUmiFamily || !KeyboardChannelPolicy.UsesLmIdleTimer(hw))
         {
             return false;
         }
@@ -623,7 +624,7 @@ internal sealed class LightingService : ILightingService
         {
             LightingTopics.Lightbar => probe.SupportsLightbar,
             LightingTopics.Logo => probe.Hw?.SupportsLogoLight == true
-                || (GcuEcExperimental.LocalLogoLight),
+                || (TongfangEcControl.LocalLogoLight),
             LightingTopics.Hinge => probe.SupportsHingeLight,
             LightingTopics.Sync => probe.SupportsSyncLight,
             _ => false
@@ -659,7 +660,7 @@ internal sealed class LightingService : ILightingService
             {
                 LightingTopics.Lightbar => probe.SupportsLightbar,
                 LightingTopics.Logo => probe.Hw?.SupportsLogoLight == true
-                    || (GcuEcExperimental.LocalLogoLight),
+                    || (TongfangEcControl.LocalLogoLight),
                 LightingTopics.Hinge => probe.SupportsHingeLight,
                 LightingTopics.Sync => probe.SupportsSyncLight,
                 _ => false
@@ -677,7 +678,7 @@ internal sealed class LightingService : ILightingService
                 return ServiceResult.Fail(WpfStrings.LightPowerFailed + UnsupportedReason(feature.Value, probe.Hw));
             }
             FeatureDecision route = FeatureGate.Get(feature.Value, probe.Hw);
-            if (intent.Topic == LightingTopics.Lightbar && probe.Hw?.IsNucUmiFamily == true)
+            if (intent.Topic == LightingTopics.Lightbar && probe.Hw?.UsesUmiLightbar == true)
             {
                 return await ApplyDeclaredLocalLightAsync(route, intent.Topic, intent.Effect, intent.On,
                     intent.Light, intent.Speed, intent.ColorArgb, powerOnly: false);
@@ -700,10 +701,10 @@ internal sealed class LightingService : ILightingService
                 || string.Equals(intent.Topic, LightingTopics.Hinge, StringComparison.Ordinal);
             bool localSupported = intent.Topic switch
             {
-                // Intel NUC/UMI 的灯带走本地 UmiLightbar，不能进 ITE 通道。
-                LightingTopics.Lightbar => LocalLightbarSupported && probe.Hw?.IsIntelNucMachine != true,
+                // NUC X15 的灯带走专用 HDRAM 通道，不能进 ITE 通道；其它 NUC/UMI 灯带走同方通用通道。
+                LightingTopics.Lightbar => LocalLightbarSupported && probe.Hw?.UsesUmiLightbar != true,
                 LightingTopics.Logo => LocalLogoSupported,
-                LightingTopics.Hinge => GcuEcExperimental.LocalHingeLight,
+                LightingTopics.Hinge => TongfangEcControl.LocalHingeLight,
                 _ => false
             };
             LightingChannelPlan plan = LightingChannelRouting.Decide(service != null, topicKnown, localSupported);
@@ -741,44 +742,44 @@ internal sealed class LightingService : ILightingService
     /// <inheritdoc />
     public bool? ResolveKeyboardSwitchState()
     {
-        if (!GcuEcKeyboard.Active)
+        if (!TongfangEcKeyboard.Active)
         {
             return null;
         }
-        if (GcuEcKeyboard.IsHid)
+        if (TongfangEcKeyboard.IsHid)
         {
             // HID 单键没有回读通道：先用 HID 侧电源镜像，取不到就按"是否显式关过"决定。
             KeyboardRgb? rgb = MROToolkit.Desktop.Services.WpfBackend.rgb;
             if (rgb != null)
             {
                 Logger.WriteLineIfChanged("ec-kbd-switch",
-                    "[gcu-ec-kbd] 键盘灯开关：HID 单键无回读 ⇒ 按电源镜像显示=" + rgb.KbPowerOn);
+                    "[tongfang-ec-kbd] 键盘灯开关：HID 单键无回读 ⇒ 按电源镜像显示=" + rgb.KbPowerOn);
                 return rgb.KbPowerOn;
             }
             LightChannelSettings saved = LightingSettingsStore.Load(LightingTopics.Keyboard, "Single");
             bool fallback = LightingState.ResolveSwitchWithoutReadback(saved.PowerExplicit, saved.PowerOn);
-            Logger.WriteLineIfChanged("ec-kbd-switch", "[gcu-ec-kbd] 键盘灯开关：HID 单键未连接 ⇒ 按保存设置显示=" + fallback
+            Logger.WriteLineIfChanged("ec-kbd-switch", "[tongfang-ec-kbd] 键盘灯开关：HID 单键未连接 ⇒ 按保存设置显示=" + fallback
                 + "（显式=" + saved.PowerExplicit + " · 保存值=" + saved.PowerOn + "）");
             return fallback;
         }
-        return GcuEcKeyboard.TryReadPower(out bool on) ? on : (bool?)null;
+        return TongfangEcKeyboard.TryReadPower(out bool on) ? on : (bool?)null;
     }
 
     /// <inheritdoc />
     public bool TryReadKeyboardPowerReadback(out bool on)
     {
         on = false;
-        if (!GcuEcKeyboard.Active)
+        if (!TongfangEcKeyboard.Active)
         {
             return false;
         }
-        if (GcuEcKeyboard.IsHid)
+        if (TongfangEcKeyboard.IsHid)
         {
             Logger.WriteLineIfChanged("kbd-keepalive-hid",
                 "[light] 保活：HID 单键键盘没有回读通道 ⇒ 不做自动补点（灯灭需 Fn 或界面重新开）。");
             return false;
         }
-        return GcuEcKeyboard.TryReadPower(out on);
+        return TongfangEcKeyboard.TryReadPower(out on);
     }
 
     /// <inheritdoc />
@@ -878,26 +879,26 @@ internal sealed class LightingService : ILightingService
     /// <inheritdoc />
     public void EnsureEcKeyboardReady()
     {
-        GcuEcKeyboard.MarkActive();
+        TongfangEcKeyboard.MarkActive();
     }
 
     /// <inheritdoc />
     public bool ApplyEcKeyboard(string effect, bool on, int? light = null)
     {
-        return GcuEcKeyboard.ApplyFromSettings(effect, on, light);
+        return TongfangEcKeyboard.ApplyFromSettings(effect, on, light);
     }
 
     /// <inheritdoc />
     public bool ApplyEcWhiteKeyboard(int level)
     {
         int clamped = Math.Clamp(level, 0, 2);
-        return GcuEcKeyboard.ApplyWhite(clamped > 0, clamped);
+        return TongfangEcKeyboard.ApplyWhite(clamped > 0, clamped);
     }
 
     /// <inheritdoc />
     public bool ApplyEcHotkeyBrightness(int level)
     {
-        return GcuEcKeyboard.ApplyHotkeyBrightness(level);
+        return TongfangEcKeyboard.ApplyHotkeyBrightness(level);
     }
 
     private static bool HasDeclaredLocalLightRoute(FeatureDecision route, string topic, MechrevoHw? hw) =>
@@ -906,7 +907,7 @@ internal sealed class LightingService : ILightingService
             LightingTopics.Logo => route.Channel == BackendChannel.Ec
                 || route.Channel == BackendChannel.LocalHid
                     && (hw?.IsNucUmiFamily != true || IteLightingLocal.LogoChannelOverride == 1 || IteLightingLocal.HasLogoChannel),
-            LightingTopics.Lightbar => hw is { IsNucUmiFamily: false } && route.Channel == BackendChannel.LocalHid,
+            LightingTopics.Lightbar => route.Channel == BackendChannel.LocalHid,
             LightingTopics.Hinge => route.Channel == BackendChannel.LocalHid,
             _ => false
         };
@@ -962,10 +963,10 @@ internal sealed class LightingService : ILightingService
     }
 
     /// <inheritdoc />
-    public bool LocalLightbarSupported => GcuEcExperimental.LocalLightbar;
+    public bool LocalLightbarSupported => TongfangEcControl.LocalLightbar;
 
     /// <inheritdoc />
-    public bool LocalLogoSupported => GcuEcExperimental.LocalLogoLight;
+    public bool LocalLogoSupported => TongfangEcControl.LocalLogoLight;
 
     /// <inheritdoc />
     public void RefreshLocalLightEvidence()
@@ -978,12 +979,12 @@ internal sealed class LightingService : ILightingService
     {
         if (string.Equals(topic, LightingTopics.Lightbar, StringComparison.Ordinal))
         {
-            if (_backend.Hw?.IsNucUmiFamily == true)
+            if (_backend.Hw?.UsesUmiLightbar == true)
             {
                 bool applied = on
                     ? UmiLightbar.SetEffect(effect, Color.FromArgb(colorArgb), light)
                     : UmiLightbar.SetPower(false);
-                detail = "NUC/UMI 本地灯带";
+                detail = "NUC X15 专用灯带";
                 return applied;
             }
             return IteLightingLocal.TryApplyLightbar(effect, on, light, speed, colorArgb, out detail);
@@ -1069,9 +1070,9 @@ internal sealed class LightingService : ILightingService
                 bool ok = await ip3.SetIp3BacklightAsync(intent.On ? Math.Max(1, Ip3Wmi.UiBacklightLevel(intent.Light)) : 0).ConfigureAwait(false);
                 return ok ? ServiceResult.Success(WpfStrings.LightSavedApplied) : ServiceResult.Fail(WpfStrings.LightSavedUnconfirmed);
             }
-            if (GcuEcKeyboard.Active)
+            if (TongfangEcKeyboard.Active)
             {
-                bool ecOk = GcuEcKeyboard.ApplyFromSettings(intent.Effect, intent.On, intent.Light);
+                bool ecOk = TongfangEcKeyboard.ApplyFromSettings(intent.Effect, intent.On, intent.Light);
                 return ecOk ? ServiceResult.Success(WpfStrings.LightSavedApplied) : ServiceResult.Fail(WpfStrings.LightSavedUnconfirmed);
             }
             if (!intent.On)

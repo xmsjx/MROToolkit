@@ -3000,4 +3000,38 @@ GCU：{0} · 宝龙达：{1} · 无界：{2}</value>
   <data name="FanCurveRestoreDefault_Content" xml:space="preserve">
     <value>恢复默认曲线</value>
   </data>
+  <data name="ControlModeTongfangGcu" xml:space="preserve">
+    <value>TongfangGCU</value>
+  </data>
+  <data name="ControlModeTongfangEc" xml:space="preserve">
+    <value>TongfangEC</value>
+  </data>
+  <data name="ControlModeHint" xml:space="preserve">
+    <value>TongfangGCU 使用兼容官方后台的 GCUBridge/GCUService；TongfangEC 由本地 EC 接管。</value>
+  </data>
+  <data name="ControlModeSwitchToEcPrompt" xml:space="preserve">
+    <value>切换到 TongfangEC 会停止 GCU 服务。切换完成后需要重启软件，MROToolkit 将自动重启。
+
+继续切换？</value>
+  </data>
+  <data name="ControlModeSwitchToGcuPrompt" xml:space="preserve">
+    <value>切换到 TongfangGCU 会启动 GCU 服务。切换完成后需要重启软件，MROToolkit 将自动重启。
+
+继续切换？</value>
+  </data>
+  <data name="ControlModeCurrentFormat" xml:space="preserve">
+    <value>当前：{0}</value>
+  </data>
+  <data name="ControlModeInstallGcuRequired" xml:space="preserve">
+    <value>安装 GCU 服务后可切换到 TongfangGCU。</value>
+  </data>
+  <data name="ControlModeImportFinishedHint" xml:space="preserve">
+    <value>导入流程已结束：如提示安装成功，请把上方控制模式切到「TongfangGCU」并重启程序。</value>
+  </data>
+  <data name="ControlModeRemovedSuggestion" xml:space="preserve">
+    <value>GCU 已移除，建议切到「TongfangEC」后重启程序</value>
+  </data>
+  <data name="ControlModeCustomKeyHint" xml:space="preserve">
+    <value>自定义电脑实体性能模式按键：可改绑快捷开关或轮换自定义配置；仅在 TongfangEC 控制模式下生效。</value>
+  </data>
 </root>

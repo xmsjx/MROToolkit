@@ -2910,10 +2910,10 @@ public partial class MainWindow : Window
             "[display] 分区控光可用=" + (miniledSupported ? "是" : "否")
             + " · Overdrive 可用=" + (overdriveSupported ? "是" : "否")
             + " ⇒ 显示卡片开关行=" + ((miniledSupported || overdriveSupported) ? "显示" : "整行隐藏（标签/开关/提示都不显示）"));
-        // 控制模式卡片（GCU 模式 / EC 模式）的可见性同样只在翻转时落一行：门控在后端求值
+        // 控制模式卡片（TongfangEC / TongfangGCU）的可见性同样只在翻转时落一行：门控在后端求值
         // （宝龙达声明为不支持），界面只读结论，不在前端再判一次硬件。
         Logger.WriteErrorIfChanged("settings-control-mode",
-            "[settings] 控制模式卡片=" + (_owner.IsTongfangFamilyForSettings ? "显示" : "隐藏")
+            "[settings] 控制模式卡片=" + (_owner.ShowControlModeCard ? "显示" : "隐藏")
             + " · 依据=" + _owner.ControlModeCardReason);
         if (_miniledLabel != null)
         {

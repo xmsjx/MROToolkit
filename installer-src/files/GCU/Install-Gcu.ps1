@@ -11,8 +11,8 @@
 # fast path skipped the copy and the new files never landed. The post-install self-check
 # (Test-GcuPostInstall / Wait-GcuPostInstallFacts / Write-GcuInstallStatus plus a per-file payload
 # landing check) is now wired into main's [post-install] step, which it never was before.
-# (7z payload switch): the payload is now ONE 7z per variant (30 / 40 / 50 /
-# WJXY; no shared base tree, and 40B is gone - the 40-series has exactly one payload). This script
+# (7z payload switch): the payload is now ONE 7z per variant (30 / 40 / 50;
+# no shared base tree, and 40B is gone - the 40-series has exactly one payload). This script
 # selects a variant via Select-GcuPayload.ps1 and unpacks the matching 7z with 7za.exe into a temp
 # dir. The payload identity is the manifest hash of that single complete tree (see
 # Get-GcuPayloadIdentity / Merge-GcuPayloadManifest). The vendor AiStoneService\install.bat /
@@ -26,7 +26,7 @@
 # => the unpacked tree now lands DIRECTLY at {app}\GCU\AiStoneService (no
 # payload\<Variant>\<ServiceDir> normalisation level at all), the archive's own service
 # directory name is NOT kept (30 unpacks to UniwillService inside the 7z but is laid
-# down as AiStoneService, see Get-GcuServiceLeafName), and the 5 archives + 7za.exe are
+# down as AiStoneService, see Get-GcuServiceLeafName), and the 3 archives + 7za.exe are
 # install-time TEMPORARY files: the setup copies them into {tmp} ([Files] Flags: dontcopy +
 # ExtractTemporaryFile) and this script deletes the archive plus 7za.exe as soon as the
 # unpack succeeded, so neither ever ends up under {app}\GCU.
@@ -74,10 +74,10 @@ param(
     # '30' is required by install_script_30gcu.iss ([Run] passes -Variant 30). Without it the
     # parameter binder rejects the call and the script dies before its first line (exit 1, no log).
     # The set must contain every value Select-GcuPayload.ps1 can hand back:
-    # (7z payload switch): Auto / 30 / 40 / 50 / WJXY.
+    # (7z payload switch): Auto / 30 / 40 / 50.
     # 40B is GONE: the 40-series has exactly one payload (40.7z); -Variant 40B is accepted and
     # treated as '40' for compatibility, and the selector never hands it back either.
-    [ValidateSet('Auto','50','40','30','40B','WJ','WJXY')][string]$Variant = 'Auto',
+    [ValidateSet('Auto','50','40','30','40B')][string]$Variant = 'Auto',
     [string]$LogDir,
     [string]$InstallerVersion,
     [string]$StatusDir,
@@ -680,18 +680,14 @@ function New-GcuUnpackDir {
 # 出厂值：归档大小 + SHA256（判断"解包失败"到底是工具被拦还是归档坏了）
 $script:PayloadArchiveFactory = @{
     '30'   = @{ Size = 8802015;  Sha256 = '199A5124B1B700856BB77BBDD6133713DBBA47307E0B90454387011BE3BD54DE'; Name = '30.7z' }
-    '40'   = @{ Size = 17106392; Sha256 = '17826E53405C7B7C02FBB3DDF5828EA5B15292BA507956D885D337741F7BB3B0'; Name = '50.7z' }   # 2026-10-21: 40 系暂用 50 载荷
+    '40'   = @{ Size = 14444731; Sha256 = '1A8B0232B68A0F14ADA536A28F94FC34C045C46A177C453DD8714A5FDE9D2123'; Name = '40.7z' }
     '50'   = @{ Size = 17106392; Sha256 = '17826E53405C7B7C02FBB3DDF5828EA5B15292BA507956D885D337741F7BB3B0'; Name = '50.7z' }
-    'WJ'   = @{ Size = 17484769; Sha256 = 'D71D3D975E8DB3A95F051E86CB6CB380011B16DD375AEB42EE66AF6001725638'; Name = 'WJ.7z' }
-    'WJXY' = @{ Size = 17484769; Sha256 = 'D71D3D975E8DB3A95F051E86CB6CB380011B16DD375AEB42EE66AF6001725638'; Name = 'WJ.7z' }
 }
 # 落地后的期望值：AiStoneService 下的文件数 + 总字节（本机 5 变体实测，）
 $script:PayloadLandedExpect = @{
     '30'   = @{ Files = 173; Bytes = 46012624 }
-    '40'   = @{ Files = 93;  Bytes = 55608072 }   # 2026-10-21: 40 系暂用 50 载荷 ⇒ 落地期望值同 50
+    '40'   = @{ Files = 71;  Bytes = 44434074 }
     '50'   = @{ Files = 93;  Bytes = 55608072 }
-    'WJ'   = @{ Files = 98;  Bytes = 57468032 }
-    'WJXY' = @{ Files = 98;  Bytes = 57468032 }
 }
 
 function Test-GcuArchiveMatchesFactory {
@@ -713,7 +709,7 @@ function Test-GcuArchiveMatchesFactory {
 function Resolve-LandedServiceDir {
     # 找出"人工放好的"载荷服务目录。
     # 30 的归档里那个文件夹叫 UniwillService（我们落地时才改名成 AiStoneService），
-    # 40 / 50 / WJXY 才叫 AiStoneService。 用户手工解压拿到的是归档里的原名 ⇒
+    # 40 / 50 才叫 AiStoneService。 用户手工解压拿到的是归档里的原名 ⇒
     # 并容忍多套一层变体目录（"解压到当前文件夹"会得到 20\UniwillService 这种）。
     param([string]$TargetDir)
     if ([string]::IsNullOrWhiteSpace($TargetDir) -or -not (Test-Path -LiteralPath $TargetDir)) { return $null }
@@ -771,7 +767,7 @@ function Test-LandedPayloadMatches {
 function Write-ManualPayloadFallback {
     # 放包 + 写脚本与说明 + 弹文件夹。返回目标文件夹路径。 不抛异常（调用方随后按 Warning 退出）。
     # ServiceDirInArchive： 归档里那个服务文件夹的原名 —— 30 是 `UniwillService`，
-    # 40/50/WJXY 是 `AiStoneService`（ 实测）。说明文案必须写对，否则用户会找不到。
+    # 40/50 是 `AiStoneService`（ 实测）。说明文案必须写对，否则用户会找不到。
     param([string]$Archive, [string]$Variant, [string]$InnerRoot, [string]$ServiceDirInArchive, [string]$TargetDir, [bool]$DryRun)
     $script:ManualPayloadDir = $TargetDir
     try {
@@ -824,7 +820,7 @@ MROToolkit：GCU 载荷自动解压失败，请手动完成（约 2 分钟）
        · 没装 7-Zip：Windows 自带的也行，在本文件夹打开命令行执行：
              tar -xf $archiveName
      解压后会多出一个 $InnerRoot 文件夹，里面是 $ServiceDirInArchive
-     （不同型号这里的名字不一样：30 是 UniwillService，40/50/WJXY 是 AiStoneService；
+     （不同型号这里的名字不一样：30 是 UniwillService，40/50 是 AiStoneService；
        两种名字脚本都认，不用改名、也不用挪位置）
   2) 在本文件夹右键 `安装GCU.cmd` → 以管理员身份运行
        · 它会校验 $ServiceDirInArchive（文件数、总字节、关键文件签名），
@@ -860,8 +856,8 @@ MROToolkit：GCU 载荷自动解压失败，请手动完成（约 2 分钟）
 function Remove-ManualPayloadLeftovers {
     # 清理"手工安装"留下的多余文件。 只在载荷已成功落地之后才允许调用。
     # 只删这三类确定属于本次手工流程的东西：
-    # ① 归档 `{TargetDir}\<变体>.7z`（只认 5 个已知文件名）
-    # ② 用户解压出来的副本 `{TargetDir}\<顶层>\…`（只认归档顶层名 20/30/40/50/WJXY）
+    # ① 归档 `{TargetDir}\<变体>.7z`（只认 3 个已知文件名）
+    # ② 用户解压出来的副本 `{TargetDir}\<顶层>\…`（只认归档顶层名 20/30/40/50）
     # ③ `安装GCU.cmd` / `手动安装说明.txt`（-IncludeHelper）
     # 绝不动：`{TargetDir}\AiStoneService`（正式载荷）· `logo` · `logs` · `UWACPIDriver`
     # 两道安全闸：副本目录里必须真的有服务目录 + 正式位置 `AiStoneService\GCUBridge.exe` 必须已在
@@ -888,8 +884,8 @@ function Remove-ManualPayloadLeftovers {
         }
     }
 
-    # ② 解压出来的副本（只认归档的 5 个顶层名； 不含 AiStoneService）
-    foreach ($top in @('20', '30', '40', '50', 'WJXY')) {
+    # ② 解压出来的副本（只认归档的 4 个顶层名； 不含 AiStoneService）
+    foreach ($top in @('20', '30', '40', '50')) {
         $copyDir = Join-Path $TargetDir $top
         if (-not (Test-Path -LiteralPath $copyDir)) { continue }
         $looksLikePayload = $false
@@ -1008,7 +1004,6 @@ function Expand-GcuPayloadArchive {
         # 30.7z 8802015 B 199A5124B1B700856BB77BBDD6133713DBBA47307E0B90454387011BE3BD54DE
         # 40.7z 14444731 B 1A8B0232B68A0F14ADA536A28F94FC34C045C46A177C453DD8714A5FDE9D2123
         # 50.7z 17106392 B 17826E53405C7B7C02FBB3DDF5828EA5B15292BA507956D885D337741F7BB3B0
-        # WJXY.7z 17484769 B D71D3D975E8DB3A95F051E86CB6CB380011B16DD375AEB42EE66AF6001725638
         try {
             $archiveInfo = Get-Item -LiteralPath $archive
             Write-Log ("  archive on disk: {0} bytes, sha256={1}" -f $archiveInfo.Length, (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash)
@@ -1146,7 +1141,7 @@ function Expand-GcuPayloadArchive {
         # diagnostics bundle can pinpoint which variant/archive went wrong) ----
         # 1) The two files EVERY generation ships must be inside the service directory we just
         # located. GCUUtil.exe / OSDTpDetect.exe are deliberately NOT asserted: measured
-        # , GCUUtil.exe only exists in 50.7z / WJXY.7z and 30/40 have none, so
+        # , GCUUtil.exe only exists in 50.7z and 30/40 have none, so
         # requiring it would fail three currently-correct variants.
         $svcRequired = @('GCUBridge.exe', 'MyControlCenter\GCUService.exe')
         foreach ($rel in $svcRequired) {
@@ -1179,21 +1174,38 @@ function Get-GcuPayloadArchiveFor {
     <#
     .SYNOPSIS
         Maps a variant key to its archive file name (and the normalised target layout).
+        40 系优先用 40.7z（staging 里存在时），否则回退 50.7z。
     #>
-    param([Parameter(Mandatory = $true)][string]$Variant)
+    param(
+        [Parameter(Mandatory = $true)][string]$Variant,
+        [string]$StagingRoot = ''
+    )
 
     $v = $Variant.Trim().ToUpperInvariant() -replace '\s+', ''
+    if ($v -eq '40B') { $v = '40' }
+    $payloadVariant = $v
     $table = @{
         '30'   = @{ FileName = '30.7z';   InnerRoot = '30';    ServiceDir = 'UniwillService' }
-        '40'   = @{ FileName = '50.7z';   InnerRoot = '50';    ServiceDir = 'AiStoneService' }   # 2026-10-21: 40 系暂用 50 载荷
         '50'   = @{ FileName = '50.7z';   InnerRoot = '50';    ServiceDir = 'AiStoneService' }
-        'WJ' = @{ FileName = 'WJ.7z'; InnerRoot = 'WJXY'; ServiceDir = 'AiStoneService' }
-        'WJXY' = @{ FileName = 'WJ.7z'; InnerRoot = 'WJXY'; ServiceDir = 'AiStoneService' }
     }
-    if (-not $table.ContainsKey($v)) { throw ("unknown GCU variant '$Variant' (known: 30, 40, 50, WJ, WJXY)") }
+    if ($v -eq '40') {
+        $has40 = $false
+        if (-not [string]::IsNullOrWhiteSpace($StagingRoot)) {
+            $has40 = (Test-Path -LiteralPath (Join-Path (Join-Path $StagingRoot 'payload') '40.7z')) -or
+                     (Test-Path -LiteralPath (Join-Path $StagingRoot '40.7z'))
+        }
+        if ($has40) {
+            $table['40'] = @{ FileName = '40.7z'; InnerRoot = '40'; ServiceDir = 'AiStoneService' }
+        } else {
+            $table['40'] = @{ FileName = '50.7z'; InnerRoot = '50'; ServiceDir = 'AiStoneService' }
+            $payloadVariant = '50'
+        }
+    }
+    if (-not $table.ContainsKey($v)) { throw ("unknown GCU variant '$Variant' (known: 30, 40, 50)") }
     $e = $table[$v]
     return [pscustomobject]@{
         Variant   = $v
+        PayloadVariant = $payloadVariant
         FileName  = $e.FileName
         InnerRoot = $e.InnerRoot
         ServiceDir = $e.ServiceDir
@@ -2005,7 +2017,7 @@ function Set-InstallMarker {
         Set-ItemProperty -LiteralPath $key -Name 'GcuVariant' -Value $markerVariant
         Write-Log ("  GcuVariant marker = {0} (selection={1}, payload={2})" -f $markerVariant, $Selection.Variant, $markerVariant)
         # : the service dir now comes from the unpacked archive's own layout
-        # (UniwillService for 30, AiStoneService for 40/50/WJXY).
+        # (UniwillService for 30, AiStoneService for 40/50).
         $serviceDirName = $null
         if ($Selection.PSObject.Properties.Name -contains 'ServiceDir') { $serviceDirName = $Selection.ServiceDir }
         if ([string]::IsNullOrWhiteSpace($serviceDirName)) { $serviceDirName = 'AiStoneService' }
@@ -2289,17 +2301,31 @@ if (Test-Path -LiteralPath $zaProbe) {
     if ($script:CollectedGpuNames.Count -gt 0) { $selectorArgs += @('-GpuName', $script:CollectedGpuNames) }
     if ($script:CollectedGpuIds.Count -gt 0) { $selectorArgs += @('-GpuDeviceId', $script:CollectedGpuIds) }
     if ($SinglePayload) { $selectorArgs += '-SinglePayload' }
-    $selectionJson = & $selectorExe @selectorArgs
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($selectionJson | Out-String))) {
-        throw ("GCU payload selection failed (exit {0})" -f $LASTEXITCODE)
+    # Selector stderr is captured so a parse/runtime failure shows its real reason in the log
+    # instead of only "payload selection failed".
+    $selectorErr = Join-Path $env:TEMP ('gcu-sel-' + [guid]::NewGuid().ToString('N') + '.err')
+    $selectionJson = & $selectorExe @selectorArgs 2> $selectorErr
+    $selectorExit = $LASTEXITCODE
+    if ($selectorExit -ne 0 -or [string]::IsNullOrWhiteSpace(($selectionJson | Out-String))) {
+        try {
+            if (Test-Path -LiteralPath $selectorErr) {
+                $selectorErrText = (Get-Content -LiteralPath $selectorErr -Raw -ErrorAction SilentlyContinue)
+                if (-not [string]::IsNullOrWhiteSpace($selectorErrText)) {
+                    Write-Log ('  selector stderr: ' + $selectorErrText.Trim())
+                }
+            }
+        } catch {
+        }
+        Remove-Item -LiteralPath $selectorErr -Force -ErrorAction SilentlyContinue
+        throw ("GCU payload selection failed (exit {0})" -f $selectorExit)
     }
+    Remove-Item -LiteralPath $selectorErr -Force -ErrorAction SilentlyContinue
     $selection = ($selectionJson | Out-String) | ConvertFrom-Json
     # (7z payload switch): the selector returns Variant / Archive / ArchivePath /
     # DisplayName / Note. The judge fields (Generation / Reason / Evidence) no longer exist; the
     # single 'Note' line already carries the machine string, the keyword hit, the chosen variant
     # and the archive, so it is what the log must keep.
     Write-Log ("Selection   = {0} ({1})" -f $selection.Variant, $selection.DisplayName)
-    Write-Log ("Archive     = {0}" -f $selection.ArchivePath)
     Write-Log ("Reason      = {0}" -f $selection.Note)
     # ---- judgement log: one line the field bundle can collect ----
     # Format (single line, ASCII): GcuVariantSelection | variant=<V> | archive=<file> | note=<...>
@@ -2308,9 +2334,12 @@ if (Test-Path -LiteralPath $zaProbe) {
     # Resolve the archive -> unpack into a temp staging dir -> (only after signature verification,
     # see [4/8] below) copy into {app}\GCU\AiStoneService. There is deliberately NO
     # payload\<Variant>\<ServiceDir> normalisation level any more.
-    $archiveInfo = Get-GcuPayloadArchiveFor -Variant ([string]$selection.Variant)
+    # 40 系有 40.7z 用 40.7z，没有则回退 50.7z；实际载荷版本以解析结果为准。
+    $archiveInfo = Get-GcuPayloadArchiveFor -Variant ([string]$selection.Variant) -StagingRoot $StagingRoot
     if ([string]::IsNullOrWhiteSpace($Variant)) { $Variant = 'Auto' }
-    $variantKey = $archiveInfo.Variant
+    $selection.PayloadVariant = $archiveInfo.PayloadVariant
+    $variantKey = $archiveInfo.PayloadVariant
+    Write-Log ("Archive     = payload\{0} (payload variant={1})" -f $archiveInfo.FileName, $archiveInfo.PayloadVariant)
 
     # The setup extracts the archives into {tmp} and ExtractTemporaryFile recreates the SOURCE
     # sub-path, so they land at <staging>\payload\<name>.7z - NOT flat in <staging>. Build that path
@@ -2326,10 +2355,10 @@ if (Test-Path -LiteralPath $zaProbe) {
             throw ("-PayloadReady: neither AiStoneService nor UniwillService found under {0} - extract the payload there first" -f $TargetDir)
         }
         Write-Log ('  -PayloadReady: candidate = ' + $landed)
-        $landedVerdict = Test-LandedPayloadMatches -ServiceDir $landed -Variant ([string]$archiveInfo.Variant)
+        $landedVerdict = Test-LandedPayloadMatches -ServiceDir $landed -Variant ([string]$archiveInfo.PayloadVariant)
         Write-Log ('  -PayloadReady: verification -> Ok={0}: {1}' -f $landedVerdict.Ok, $landedVerdict.Detail)
         if (-not $landedVerdict.Ok) {
-            throw ("-PayloadReady: the hand-landed payload does not match variant {0}: {1}" -f $archiveInfo.Variant, $landedVerdict.Detail)
+            throw ("-PayloadReady: the hand-landed payload does not match variant {0}: {1}" -f $archiveInfo.PayloadVariant, $landedVerdict.Detail)
         }
         $unpackRoot = $landed
         # 作用域实测：主流程在块级作用域里跑，`if` 分支里赋的局部变量不保证传得到后面几行
@@ -2418,7 +2447,7 @@ if (Test-Path -LiteralPath $zaProbe) {
     $payloadManifest = Merge-GcuPayloadManifest -Manifests @($baseIdentity)
     Write-Log ("payload identity (manifest SHA256) = {0}" -f $payloadManifest.Sha256)
     Write-Log ("payload manifest = {0} file(s) / {1} B (single complete tree; one line per file: relative path|size|SHA256)" -f $payloadManifest.FileCount, $payloadManifest.TotalBytes)
-    Write-Log ("payload layout = unpacked 7z '{0}' -> {1} (archive service dir '{2}' laid down as '{3}'; no payload\<variant>\ level)" -f $selection.Archive, $serviceTarget, $archiveInfo.ServiceDir, $selectionServiceDir)
+    Write-Log ("payload layout = unpacked 7z '{0}' -> {1} (archive service dir '{2}' laid down as '{3}'; no payload\<variant>\ level)" -f $archiveInfo.FileName, $serviceTarget, $archiveInfo.ServiceDir, $selectionServiceDir)
     Write-Log ("payload staging = {0} (install-time temporary: the archive and 7za.exe are deleted from here once the payload is in place)" -f $StagingRoot)
     Write-Log 'NOTE: a machine installed before 2026-10-14 has the old base+overlay identity in HKLM\SOFTWARE\L-Mechrevo\GcuPayloadSha256, so its first install of this build compares Different and re-lays the whole payload once; that is the intended repair, not a downgrade.'
     Write-Log 'NOTE: machines installed by the 2026-10-14 package whose layout was {app}\GCU\payload\<variant>\<ServiceDir> have no {app}\GCU\AiStoneService yet, so the landing check below re-lays the whole payload once - the intended repair for that withdrawn layout.'
@@ -2785,7 +2814,7 @@ if (Test-Path -LiteralPath $zaProbe) {
     # 只在"载荷确实已就位"时才清 —— 上面 `if (-not $landing.Ok) { … exit 1 }` 已经把关
     # `{GCU}\logs`（手工那次运行的日志）故意保留：它是排障证据；卸载清单里已加对应项
     if ($script:ManualPayloadLanding -or @(Get-ChildItem -LiteralPath $TargetDir -Filter '*.7z' -File -ErrorAction SilentlyContinue).Count -gt 0) {
-        Remove-ManualPayloadLeftovers -TargetDir $TargetDir -Variant ([string]$archiveInfo.Variant) -IncludeHelper $true
+        Remove-ManualPayloadLeftovers -TargetDir $TargetDir -Variant ([string]$archiveInfo.PayloadVariant) -IncludeHelper $true
     }
 
     Restart-AppAfterGcuInstall -AppExe $AppExe

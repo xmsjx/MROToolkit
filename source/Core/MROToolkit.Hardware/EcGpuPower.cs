@@ -20,7 +20,7 @@ internal static class EcGpuPower
 
     internal static bool UsesSmartApcPower(MechrevoHw? hw) => hw is { IsTongfangFamily: true,
         IsGcuConnected: false, IsNucUmiFamily: false, UsesBaolongda: false, IsIp3Mold: false,
-        DgpuGeneration: DgpuGenerationKind.Gen50 } && GcuEcMode.IsEcMode;
+        DgpuGeneration: DgpuGenerationKind.Gen50 } && TongfangControlModeService.IsEcMode;
 
     internal static bool TryParseSmartApcPower(ReadOnlySpan<byte> table, out Capabilities caps)
     {
@@ -263,7 +263,7 @@ internal static class EcGpuPower
     internal static bool UsesLinkedPower(MechrevoHw? hw) =>
         hw?.IsGenericTongfang30 == true
         && hw.DgpuGeneration == MROToolkit.Gpu.DgpuGenerationKind.Gen30
-        && (GcuEcMode.IsEcMode || hw.SupportsSharedModeProfiles);
+        && (TongfangControlModeService.IsEcMode || hw.SupportsSharedModeProfiles);
 
     internal static bool TryGetLinkedPowerRange(MechrevoHw? hw, out GpuPowerBudget budget)
     {
@@ -273,7 +273,7 @@ internal static class EcGpuPower
             return false;
 
         // GCU 报出的基础功耗上下限可能相同，额外额度由 DB 上限提供。
-        if (!GcuEcMode.IsEcMode && hw.GpuTgpMinimum > 0 && hw.GpuTgpMinimum == hw.GpuTgpMaximum
+        if (!TongfangControlModeService.IsEcMode && hw.GpuTgpMinimum > 0 && hw.GpuTgpMinimum == hw.GpuTgpMaximum
             && hw.GpuDbMaximum is >= 1 and <= 25)
         {
             budget = new(hw.GpuTgpMinimum, hw.GpuTgpMinimum + hw.GpuDbMaximum);

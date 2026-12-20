@@ -244,9 +244,13 @@ internal static class FeatureGate
 		Check(lines, "ec-lightbar-usb", Facts(BackendKind.TongfangEc),
 			new FeatureProbe(false, false, false, null, null, false, false, true),
 			FeatureAvailability.Supported, BackendChannel.LocalHid, FeatureId.Lightbar);
-		Check(lines, "nuc-lightbar-evidence", Facts(BackendKind.NucUmiLocal),
-			new FeatureProbe(false, false, false, null, false, LightbarCapability: true),
+		// NUC/UMI 灯带：NUC X15 走专用 HDRAM（本地通道）；其它走同方通用灯带，只有能力位不算本地确认。
+		Check(lines, "nucx15-lightbar-hdram", Facts(BackendKind.NucUmiLocal, model: "NUC X15"),
+			new FeatureProbe(false, false, false, null, false),
 			FeatureAvailability.Supported, BackendChannel.LocalHid, FeatureId.Lightbar);
+		Check(lines, "nuc-lightbar-evidence-unconfirmed", Facts(BackendKind.NucUmiLocal),
+			new FeatureProbe(false, false, false, null, false, LightbarCapability: true),
+			FeatureAvailability.Unknown, BackendChannel.None, FeatureId.Lightbar);
         // 本地 USB 灯带证据明确为 false 且没有任何能力位来源 ⇒ 断言不支持（不是"未采集"）。
         // Logo 与灯带的"有/无"两侧都要有断言，才算把该特征的正反结论钉住。
         Check(lines, "ec-logo-none-evidence", Facts(BackendKind.TongfangEc),
@@ -340,9 +344,9 @@ internal static class FeatureGate
         Check(lines, "baolongda-lightbar-no-evidence", Facts(BackendKind.BaolongdaWmi),
             new FeatureProbe(false, false, false, null, false),
             FeatureAvailability.Unknown, BackendChannel.None, FeatureId.Lightbar);
-        Check(lines, "nuc-lightbar-capability", Facts(BackendKind.NucUmiLocal),
+        Check(lines, "nuc-lightbar-capability-unconfirmed", Facts(BackendKind.NucUmiLocal),
             new FeatureProbe(true, false, false, null, false, LightbarCapability: true),
-            FeatureAvailability.Supported, BackendChannel.LocalHid, FeatureId.Lightbar);
+            FeatureAvailability.Unknown, BackendChannel.None, FeatureId.Lightbar);
         Check(lines, "xingyao-logo-capability", Facts(BackendKind.XingyaoPmc),
             new FeatureProbe(false, false, true, null, false),
             FeatureAvailability.Supported, BackendChannel.AcpiWmi, FeatureId.LogoLight);
@@ -371,9 +375,15 @@ internal static class FeatureGate
 		Check(lines, "nuc-lightbar-unprobed", Facts(BackendKind.NucUmiLocal),
 			new FeatureProbe(false, false, false, null, false),
 			FeatureAvailability.Unknown, BackendChannel.None, FeatureId.Lightbar);
-		Check(lines, "umi-lightbar-local", Facts(BackendKind.NucUmiLocal, model: "Umi 30"),
-			new FeatureProbe(false, false, false, null, false),
+		Check(lines, "umi-lightbar-evidence", Facts(BackendKind.NucUmiLocal, model: "Umi 30"),
+			new FeatureProbe(false, false, false, null, false, EcLightbarEvidence: true),
 			FeatureAvailability.Supported, BackendChannel.LocalHid, FeatureId.Lightbar);
+		Check(lines, "umi-lightbar-ite-none", Facts(BackendKind.NucUmiLocal, model: "Umi 30"),
+			new FeatureProbe(false, false, false, null, false, IteCapability: new IteLightingCapability(0x00, false)),
+			FeatureAvailability.Unsupported, BackendChannel.None, FeatureId.Lightbar);
+		Check(lines, "umi-lightbar-unprobed", Facts(BackendKind.NucUmiLocal, model: "Umi 30"),
+			new FeatureProbe(false, false, false, null, false),
+			FeatureAvailability.Unknown, BackendChannel.None, FeatureId.Lightbar);
 		Check(lines, "gcu-hinge-supported", Facts(BackendKind.TongfangGcu),
 			new FeatureProbe(true, false, false, null, false, HingeCapability: true),
 			FeatureAvailability.Supported, BackendChannel.Gcu, FeatureId.HingeLight);
@@ -448,8 +458,11 @@ internal static class FeatureGate
 			FeatureAvailability.Supported, BackendChannel.LocalHid);
 		Check(lines, "ec-registry-only", Facts(BackendKind.TongfangEc), new FeatureProbe(false, true, false, null, false),
 			FeatureAvailability.Unknown, BackendChannel.None);
-        Check(lines, "nuc-unknown", Facts(BackendKind.NucUmiLocal), new FeatureProbe(false, false, false, null, false),
+        // NUC/UMI 的 Logo 复用同方通用判据：未采集 ⇒ Unknown；明确无 USB/EC Logo 证据 ⇒ Unsupported。
+        Check(lines, "nuc-unknown", Facts(BackendKind.NucUmiLocal), new FeatureProbe(false, false, false, null, null),
 			FeatureAvailability.Unknown, BackendChannel.None);
+        Check(lines, "nuc-logo-none-evidence", Facts(BackendKind.NucUmiLocal), new FeatureProbe(false, false, false, null, false),
+			FeatureAvailability.Unsupported, BackendChannel.None);
         Check(lines, "xingyao-unknown", Facts(BackendKind.XingyaoPmc), new FeatureProbe(false, false, false, null, false),
 			FeatureAvailability.Unknown, BackendChannel.None);
 		Check(lines, "baolongda-supported", Facts(BackendKind.BaolongdaWmi), new FeatureProbe(false, true, false, null, false),

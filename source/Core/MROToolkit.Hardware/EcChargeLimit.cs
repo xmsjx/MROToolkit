@@ -534,7 +534,7 @@ internal static class EcChargeLimit
 
 		}
 
-		// （要求）：无界 Intel（LNL）与星耀（WJ 载荷）暂未验证 EC 限充位置 ⇒ 暂时隐藏。
+		// （要求）：无界 Intel（LNL）与星耀暂未验证 EC 限充位置 ⇒ 暂时隐藏。
 
 		//  只影响这两类机型的 EC 限充 UI 判定；其它同方/GCU 机型逐位不变；ec_charge_limit=1 强覆盖仍在上面优先生效。
 
@@ -758,20 +758,6 @@ internal static class EcChargeLimit
 		try
 
 		{
-
-			// 星耀：GCU 载荷为 WJ（安装器登记 / 包特征识别）
-
-			if (string.Equals(GcuIdentity.Variant, "WJ", StringComparison.OrdinalIgnoreCase)
-
-				|| string.Equals(GcuIdentity.Variant, "WJXY", StringComparison.OrdinalIgnoreCase))
-
-			{
-
-				reason = "星耀机型（GCU 载荷 WJ）暂未验证 EC 限充地址";
-
-				return true;
-
-			}
 
 			try
 

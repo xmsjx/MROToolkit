@@ -27,13 +27,13 @@ internal static class DiagnosticCpuFMaxInfo
 	{
 		try
 		{
-			bool ecMode = GcuEcMode.IsEcMode;
+			bool ecMode = TongfangControlModeService.IsEcMode;
 			MechrevoHw hw = Program.hw;
 			bool gcuConnected = hw?.IsGcuConnected == true;
-			string mode = ecMode ? "EC 本地控制" : (gcuConnected ? "GCU" : "未确定");
+			string mode = ecMode ? "TongfangEC" : (gcuConnected ? "TongfangGCU" : "未确定");
 
 			sb.AppendLine("  ── 当前运行状态 ──");
-			sb.AppendLine("    控制模式: " + mode + "（GcuEcMode.IsEcMode=" + (ecMode ? "是" : "否") + "）");
+			sb.AppendLine("    控制模式: " + mode + "（TongfangControlModeService.IsEcMode=" + (ecMode ? "是" : "否") + "）");
 			sb.AppendLine("    路由后端: " + (BackendRouter.LastDecision?.Backend.ToString() ?? "未确定")
 				+ " · GCU 已连接=" + (gcuConnected ? "是" : "否"));
 			if (hw != null)

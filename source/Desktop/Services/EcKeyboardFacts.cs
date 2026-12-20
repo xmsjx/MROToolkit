@@ -10,20 +10,20 @@ namespace MROToolkit.Desktop.Services;
 internal static class EcKeyboardFacts
 {
     /// <summary>EC 模式（无 GCU）是否接管键盘灯。</summary>
-    internal static bool Active => GcuEcKeyboard.Active;
+    internal static bool Active => TongfangEcKeyboard.Active;
 
     /// <summary>EC 模式键盘灯是否为 HID 单键。</summary>
-    internal static bool Hid => GcuEcKeyboard.IsHid;
+    internal static bool Hid => TongfangEcKeyboard.IsHid;
 
     /// <summary>EC 模式键盘灯是否为白光单色键盘。</summary>
-    internal static bool White => GcuEcKeyboard.IsEcWhite;
+    internal static bool White => TongfangEcKeyboard.IsEcWhite;
 
     /// <summary>EC 模式键盘灯是否为单分区 RGB。</summary>
-    internal static bool SingleZone => GcuEcKeyboard.IsEcSingleZone;
+    internal static bool SingleZone => TongfangEcKeyboard.IsEcSingleZone;
 
     /// <summary>EC 模式是否存在可控制的键盘灯通道。</summary>
-    internal static bool Controllable => GcuEcKeyboard.HasControllableKeyboard;
+    internal static bool Controllable => TongfangEcKeyboard.HasControllableKeyboard;
 
     /// <summary>EC 模式键盘灯种类（日志/状态行展示用）。</summary>
-    internal static string Kind => GcuEcKeyboard.Kind.ToString();
+    internal static string Kind => TongfangEcKeyboard.Kind.ToString();
 }

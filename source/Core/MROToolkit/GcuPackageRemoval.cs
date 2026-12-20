@@ -48,7 +48,7 @@ internal static class GcuPackageRemoval
 		else
 		{
 			MessageBox.Show(owner, "GCU 未完全移除：" + Environment.NewLine + Environment.NewLine + result.Detail
-				+ Environment.NewLine + Environment.NewLine + "可先切到「EC 控制模式」，或稍后重试。",
+				+ Environment.NewLine + Environment.NewLine + "可先切到「TongfangEC」，或稍后重试。",
 				"移除 GCU", MessageBoxButtons.OK, MessageBoxIcon.Error);
 		}
 		return result;

@@ -96,7 +96,7 @@ internal sealed class PerfModeBackend : IPerfModeBackend
 		// 风扇曲线入口：GCU 回传过风扇表、无界 SMU、五点表、或同方 EC 直连（曲线走当前设备风扇表，不需要 GCU 在线）。
 		// 原来只判前三条 ⇒ EC 直连机器在 GCU 不可用后入口直接消失（曲线其实写得进去）。
 		//  不能用 hw.IsConnected：它判的是 GCU/MQTT 连着，EC 直控机器恰好是 false。
-		bool fanCurveEcLocal = !hw.UsesBaolongda && MROToolkit.Hardware.GcuEcMode.IsEcMode
+		bool fanCurveEcLocal = !hw.UsesBaolongda && MROToolkit.Hardware.TongfangControlModeService.IsEcMode
 			&& MROToolkit.Hardware.AcpiDriverEc.IsAvailable();
 		bool fanCurveDeclared = !MROToolkit.Hardware.DeclarationRuntime.Flag("fanCurve", "disabled");
 		bool fanCurveGcu = hw.IsTongfangFamily && hw.IsGcuConnected
@@ -110,7 +110,7 @@ internal sealed class PerfModeBackend : IPerfModeBackend
 		string fanGateText = "[fan] 曲线入口判定：声明未禁用=" + fanCurveDeclared + " · GCU 风扇表=" + hw.FanCurveSeen
 			+ " · GCU 曲线能力=" + fanCurveGcu + " · 无界SMU=" + hw.WujieSmuApu + " · 五点表=" + MROToolkit.Hardware.EcFanFivePoint.InUse
 			+ " · NUC/UMI=" + hw.IsNucUmiFamily
-			+ " · EC模式=" + MROToolkit.Hardware.GcuEcMode.IsEcMode
+			+ " · EC模式=" + MROToolkit.Hardware.TongfangControlModeService.IsEcMode
 			+ " · EC可访问=" + MROToolkit.Hardware.AcpiDriverEc.IsAvailable()
 			+ " · 非宝龙达=" + !hw.UsesBaolongda
 			+ " ⇒ 显示入口=" + fanCurveSupported;
@@ -199,7 +199,7 @@ internal sealed class PerfModeBackend : IPerfModeBackend
 		return true;
 	}
 
-	private static bool UsesGcuBuiltInModes(MechrevoHw hw) => hw.WujieSmuApu && !GcuEcMode.IsEcMode;
+	private static bool UsesGcuBuiltInModes(MechrevoHw hw) => hw.WujieSmuApu && !TongfangControlModeService.IsEcMode;
 
 	public async Task<bool> SwitchBuiltInAsync(PerfModeKind kind, CancellationToken ct)
 	{
@@ -252,7 +252,7 @@ internal sealed class PerfModeBackend : IPerfModeBackend
 			}
 		}
 		// EC 直连：显卡功耗/动态加速走本地 EC 通道（GCU 不在时 SetCustomDetail 必然失败）。
-		if (MROToolkit.Hardware.GcuEcMode.IsEcMode && !_hw.IsGcuConnected
+		if (MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !_hw.IsGcuConnected
 			&& (wireKey == "GpuDynamicBoost" || wireKey == "GpuConfigurableTGPTarget" || wireKey == "GpuDynamicBoostSwitch"))
 		{
 			return Task.FromResult(ApplyEcGpuPower(wireKey, value));
@@ -482,7 +482,7 @@ internal sealed class PerfModeBackend : IPerfModeBackend
 	public async Task<bool> ApplyGpuOverclockAsync(bool on, int core, int memory, CancellationToken ct)
 	{
 		// 走的是厂商 MQTT LCHWOC 字段，必然失败（当前设备实测：核心滑块值恒 0）。
-		if (_hw.UsesBaolongda || (MROToolkit.Hardware.GcuEcMode.IsEcMode && !_hw.IsGcuConnected))
+		if (_hw.UsesBaolongda || (MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !_hw.IsGcuConnected))
 		{
 			int targetCore = (on ? core : 0);
 			int targetMemory = (on ? memory : 0);
@@ -780,8 +780,8 @@ internal sealed class PerfModeBackend : IPerfModeBackend
 				return true;
 			}
 			// 无界 / 星耀 APU：功耗墙走当前设备 SMU，回读只作诊断、不参与判定（同当前设备 SMU 应用判据）。
-			// 否则 GCU 模式下每次开机重放都被判「设下去了，但读回来对不上」⇒ 整单"未切换成功"、
-			// 风扇曲线存档被回滚，看起来就是"GCU 模式没有重放"。
+			// 否则 TongfangGCU下每次开机重放都被判「设下去了，但读回来对不上」⇒ 整单"未切换成功"、
+			// 风扇曲线存档被回滚，看起来就是"TongfangGCU没有重放"。
 			if (_hw.SmuCustomApu)
 			{
 				Logger.WriteLine("[perfmode] 本机 SMU 功耗墙回读仅诊断（"
@@ -819,14 +819,22 @@ internal sealed class PerfModeBackend : IPerfModeBackend
 			return null;
 		}
 		// EC 直连：档位回读走本地 EC（GCU 不在时 OperatingMode 读不到，用它会假失败）。
-		if (_hw != null && MROToolkit.Hardware.GcuEcMode.IsEcMode && !_hw.IsGcuConnected)
+		if (_hw != null && MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !_hw.IsGcuConnected)
 		{
 			int expectedVisual = PerfModeMapping.ToServiceMode((PerfModeKind)step.Number);
+			bool nucFamily = _hw.IsNucUmiFamily;
+			if (nucFamily && expectedVisual == 3)
+			{
+				return true;
+			}
 			long deadline = Environment.TickCount64 + 1200;
 			while (true)
 			{
-				if (MROToolkit.Hardware.GcuEcExperimental.TryReadVisualMode(out int ecVisual)
-					&& ecVisual == expectedVisual)
+				int ecVisual;
+				bool read = nucFamily
+					? MROToolkit.Hardware.NucPerformanceMode.TryReadVisualMode(out ecVisual)
+					: MROToolkit.Hardware.TongfangEcControl.TryReadVisualMode(out ecVisual);
+				if (read && ecVisual == expectedVisual)
 				{
 					return true;
 				}

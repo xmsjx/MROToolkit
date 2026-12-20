@@ -4,29 +4,29 @@
 
 [Setup]
 AppName=MROToolkit
-AppVerName=MROToolkit 0.1.1alpha7
+AppVerName=MROToolkit 0.1.1alpha9
 AppId={{8F4E2C71-9B3A-4D6E-A1C2-7E5B9D0F3A64}
-AppVersion=0.1.1alpha7
+AppVersion=0.1.1alpha9
 AppPublisher=MROToolkit contributors
 AppCopyright=Copyright (C) 2026 L-Mechrevo contributors. GPL-3.0-only.
 DefaultDirName={autopf}\MROToolkit
 DefaultGroupName=MROToolkit
 #ifdef NOGCU
-OutputBaseFilename=MRT-0.1.1alpha7-setup
+OutputBaseFilename=MRT-0.1.1alpha9-setup
 #else
 #ifdef NOGCU_PAYLOAD
-OutputBaseFilename=MRT-0.1.1alpha7-nopayload-setup
+OutputBaseFilename=MRT-0.1.1alpha9-nopayload-setup
 #else
-OutputBaseFilename=MRT-0.1.1alpha7-full-setup
+OutputBaseFilename=MRT-0.1.1alpha9-full-setup
 #endif
 #endif
 OutputDir=..\dist\update
 UninstallDisplayIcon={app}\MROToolkit.exe
 SetupIconFile=files\favicon.ico
-VersionInfoVersion=0.1.1.7
-VersionInfoProductVersion=0.1.1.7
-VersionInfoProductTextVersion=0.1.1alpha7
-UninstallDisplayName=MROToolkit 0.1.1alpha7
+VersionInfoVersion=0.1.1.10
+VersionInfoProductVersion=0.1.1.10
+VersionInfoProductTextVersion=0.1.1alpha9
+UninstallDisplayName=MROToolkit 0.1.1alpha9
 Compression=lzma2
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -58,13 +58,31 @@ Source: "files\LibreHardwareMonitorLib.dll"; DestDir: "{app}"; Flags: ignorevers
 Source: "files\Microsoft.Win32.TaskScheduler.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\Microsoft.Windows.SDK.NET.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\MQTTnet.dll"; DestDir: "{app}"; Flags: ignoreversion 
+Source: "files\NAudio.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\NAudio.Asio.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\NAudio.Core.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\NAudio.Midi.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\NAudio.Wasapi.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\NAudio.WinForms.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\NAudio.WinMM.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
 Source: "files\Newtonsoft.Json.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\NvAPIWrapper.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\Probe.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\RAMSPDToolkit-NDD.dll"; DestDir: "{app}"; Flags: ignoreversion 
+Source: "files\SharpGen.Runtime.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\SharpGen.Runtime.COM.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
 Source: "files\System.Management.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\THIRD_PARTY_NOTICES,1.txt"; DestDir: "{app}\LICENSES"; DestName: "THIRD_PARTY_NOTICES.txt"; Flags: ignoreversion 
+Source: "files\TopLapRgb.Core.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\TopLapRgb.Drivers.Tongfang.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\TopLapRgb.Host.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\TopLapRgb.Platform.Windows.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\Vortice.Direct3D11.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\Vortice.DirectX.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\Vortice.DXGI.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
+Source: "files\Vortice.Mathematics.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
 Source: "files\WinRT.Runtime.dll"; DestDir: "{app}"; Flags: ignoreversion 
+Source: "files\TopLapRgb\layouts\*.json"; DestDir: "{app}\TopLapRgb\layouts"; Flags: ignoreversion 
 Source: "files\Resources\DefaultCurve_Gaming.json"; DestDir: "{app}\Resources"; Flags: ignoreversion 
 Source: "files\Resources\DefaultCurve_Office.json"; DestDir: "{app}\Resources"; Flags: ignoreversion 
 Source: "files\Resources\DefaultCurve_Turbo.json"; DestDir: "{app}\Resources"; Flags: ignoreversion 
@@ -154,7 +172,7 @@ Source: "files\GCU\Uninstall-Gcu.ps1"; DestDir: "{app}\GCU"; Flags: ignoreversio
 ; shared\UWACPIDriver\ 【逐字节相同】（cat/inf/sys 的 SHA256 全等，DriverVer 同为 10/28/2025,
 ; 10.48.11.331），与 payload-old\GCU\UWACPIDriver\ 也逐字节相同。所以"从 7z 抽会降级"这个理由已作废；
 ; 但结论仍然有效：本段照旧以 shared\UWACPIDriver\ 为唯一来源 —— 因为 50.7z 只有 50 系有，
-; 而 30/40/WJ 三个 7z 里的驱动并不是本驱动；从 shared\ 取才能保证「不论选中哪个变体，
+; 而 30/40/50 三个 7z 里的驱动并不是本驱动；从 shared\ 取才能保证「不论选中哪个变体，
 ; {app}\UWACPIDriver\ 都拿到同一份」。
 ; 星耀通用性未证实（如实记录， 不得写成"已确认星耀可用"）：
 ; · inf 的 [Manufacturer] / [Models] 段里，A（星耀 / 无界）与 B（UX7）逐字节相同；
@@ -204,8 +222,8 @@ Source: "files\GCU\shared\UWACPIDriver\UWACPIDriver.sys"; DestDir: "{app}\UWACPI
 ; Install-Gcu.ps1 解压完成后自己删掉 {tmp} 里的 7z 与 7za.exe（Remove-GcuStagingTemporaries），
 ; 所以连临时目录里也不长期留。
 ; 为什么用 dontcopy + ExtractTemporaryFile，而不是「照旧装到 {app}\GCU 再在收尾删掉」：
-; · 后者在「解压失败 / 用户中途取消 / 收尾前崩溃」时会把 5 个 7z 永久留在安装目录里 ——
-; · dontcopy 的 6 个文件也不进 unins 记录，卸载清单干净；
+; · 后者在「解压失败 / 用户中途取消 / 收尾前崩溃」时会把 3 个 7z 永久留在安装目录里 ——
+; · dontcopy 的 4 个文件也不进 unins 记录，卸载清单干净；
 ; · 磁盘上不多占：{tmp} 与 {app} 在同一个卷时 Inno 直接搬运，且解压完即删。
 ; 代价（如实记录）：文件只在 setup 进程存活期间可用 ⇒ Install-Gcu.ps1 不能再被单独手工重跑
 ; （它现在需要 -StagingRoot 指向一个含 payload\*.7z + 7za.exe 的目录，见其 .EXAMPLE）。
@@ -216,15 +234,11 @@ Source: "files\GCU\shared\UWACPIDriver\UWACPIDriver.sys"; DestDir: "{app}\UWACPI
 Source: "files\GCU\payload\30.7z"; DestDir: "{tmp}"; Flags: dontcopy; Check: ShouldInstallGcu
 #endif
 #ifndef NOGCU_PAYLOAD
-; （要求）：暂时不随包提供 40 载荷 —— 40 系改用 50 载荷。
-; ：GcuVariant 改为记录实际载荷版本（40 系装 50 载荷 ⇒ 写 50），不再是机器代际 40。
-; Source: "files\GCU\payload\40.7z"; DestDir: "{tmp}"; Flags: dontcopy; Check: ShouldInstallGcu
+; 40 系随包提供 40.7z；外置包没有 40.7z 时由 Install-Gcu.ps1 回退 50.7z。
+Source: "files\GCU\payload\40.7z"; DestDir: "{tmp}"; Flags: dontcopy; Check: ShouldInstallGcu
 #endif
 #ifndef NOGCU_PAYLOAD
 Source: "files\GCU\payload\50.7z"; DestDir: "{tmp}"; Flags: dontcopy; Check: ShouldInstallGcu
-#endif
-#ifndef NOGCU_PAYLOAD
-Source: "files\GCU\payload\WJXY.7z"; DestDir: "{tmp}"; Flags: dontcopy; Check: ShouldInstallGcu
 #endif
 Source: "files\7za.exe"; DestDir: "{tmp}"; Flags: dontcopy; Check: ShouldInstallGcu
 #endif
@@ -289,6 +303,16 @@ Type: filesandordirs; Name: "{app}\zh-CN"
 ; [Files] 已不再写它 ⇒ 在此按【精确文件名】清掉，否则重复副本会永久留下（仍不删任何目录、不碰 {app} 之外）。
 ; 上方 那条「{app}\LICENSES 与 {app}\Docs 由 [Files] 覆盖写入，本段一概不动它们」
 Type: files; Name: "{app}\LICENSES\LICENSE.txt"
+; TopLapRGB 相关 DLL 统一收进 {app}\TopLapRgb：清掉旧版散在根目录的副本。
+Type: files; Name: "{app}\TopLapRgb.*.dll"
+Type: files; Name: "{app}\NAudio.dll"
+Type: files; Name: "{app}\NAudio.*.dll"
+Type: files; Name: "{app}\Vortice.*.dll"
+Type: files; Name: "{app}\SharpGen.*.dll"
+; 灯效布局文件随 TopLapRgb 目录存放：清掉旧版根目录的随包布局，用户自建的文件不动。
+Type: files; Name: "{app}\layouts\tongfang-ansi-101.json"
+Type: files; Name: "{app}\layouts\generic-ansi-102.json"
+Type: dirifempty; Name: "{app}\layouts"
 
 [Run]
 ; ：不再在全新安装时静默删除 %APPDATA%\MechrevoLite。
@@ -387,7 +411,6 @@ Type: files; Name: "{app}\GCU\1020.7z";
 Type: files; Name: "{app}\GCU\30.7z";
 Type: files; Name: "{app}\GCU\40.7z";
 Type: files; Name: "{app}\GCU\50.7z";
-Type: files; Name: "{app}\GCU\WJXY.7z";
 Type: files; Name: "{app}\GCU\安装GCU.cmd";
 Type: files; Name: "{app}\GCU\手动安装说明.txt";
 ; ：手工兜底那次运行会把日志写到 {app}\GCU\logs（`安装GCU.cmd` 传的 -LogDir），卸载时一并清掉。
@@ -1862,8 +1885,8 @@ begin
 end;
 
 // ==== （7z 载荷化 + 40B 整体移除）：GCU 变体判定判据 ====
-// 随包载荷由「base + 40/30/50 覆盖层」改成独立 7z（30 / 40 / 50 / WJ），
-// 其中 40.7z 就是 40 系的唯一载荷； 起 40 载荷暂时不随包（40 系用 50 载荷，GcuVariant 仍写 40）；
+// 随包载荷由「base + 40/30/50 覆盖层」改成独立 7z（30 / 40 / 50），
+// 其中 40.7z 是 40 系载荷（有 40.7z 用 40，没有则回退 50 载荷）；
 // 不再有 40B 覆盖层、不再有「是否支持核显模式」的询问。
 // 其余照常走 30/40/50 判据；判不出来 => 记日志 + 走现有判据（ 不静默乱选）。
 // 判据实现与日志都在 Select-GcuPayload.ps1（同一份脚本、同一份判据），本段只保留
@@ -1918,7 +1941,7 @@ begin
   if not GCuVariantAsked then
   begin
     GCuVariantAsked := True;
-    Log('LM-GCU: 变体一律走 Auto 判据（40B 询问已于 2026-10-14 移除；40 系载荷实际为 50，注册表写 50；机型含 XINGYAO/LNL = WJ）');
+    Log('LM-GCU: 变体一律走 Auto 判据（40B 询问已移除；40 系优先 40.7z，缺失回退 50.7z）');
   end;
   Result := GetEffectiveGcuVariant();
 end;
@@ -2489,7 +2512,6 @@ begin
     0: Result := '30.7z';
     1: Result := '40.7z';
     2: Result := '50.7z';
-    3: Result := 'WJXY.7z';
   else
     Result := '';
   end;
@@ -2531,7 +2553,7 @@ begin
   // ① 同目录 GCU\ 文件夹
   if DirExists(ExtDir) then
   begin
-    for I := 0 to 3 do
+    for I := 0 to 2 do
     begin
       Dest := ExpandConstant('{tmp}\payload\' + GcuArchiveName(I));
       Src := AddBackslash(ExtDir) + GcuArchiveName(I);
@@ -2557,7 +2579,7 @@ begin
     if Exec(ExpandConstant('{tmp}\7za.exe'), 'x -y -o"' + ExtractedDir + '" "' + ExtArchive + '"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     begin
-      for I := 0 to 3 do
+      for I := 0 to 2 do
       begin
         Src := FindStagedGcuFile(ExtractedDir, GcuArchiveName(I));
         Dest := ExpandConstant('{tmp}\payload\' + GcuArchiveName(I));
@@ -2577,7 +2599,7 @@ begin
   // ③ 同目录直接放 <变体>.7z（单变体包）
   if Found = 0 then
   begin
-    for I := 0 to 3 do
+    for I := 0 to 2 do
     begin
       Src := AddBackslash(BaseDir) + GcuArchiveName(I);
       Dest := ExpandConstant('{tmp}\payload\' + GcuArchiveName(I));
@@ -2620,8 +2642,8 @@ begin
   end;
   SetArrayLength(GcuStagingFiles, 4);
   GcuStagingFiles[0] := '30.7z';
-  GcuStagingFiles[1] := '50.7z';
-  GcuStagingFiles[2] := 'WJXY.7z';
+  GcuStagingFiles[1] := '40.7z';
+  GcuStagingFiles[2] := '50.7z';
   GcuStagingFiles[3] := '7za.exe';
   // 先解出 7za.exe（外置 GCU.7z 解压需要）
   try

@@ -11,10 +11,10 @@
     <AssemblyName>MROToolkit</AssemblyName>
     <Product>MROToolkit</Product>
     <Description>MROToolkit</Description>
-    <Version>0.1.1-alpha7</Version>
+    <Version>0.1.1-alpha9</Version>
     <AssemblyVersion>0.1.1.0</AssemblyVersion>
-    <FileVersion>0.1.1.7</FileVersion>
-    <InformationalVersion>0.1.1alpha7</InformationalVersion>
+    <FileVersion>0.1.1.10</FileVersion>
+    <InformationalVersion>0.1.1alpha9</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <RootNamespace>MROToolkit.Desktop</RootNamespace>
     <StartupObject>MROToolkit.Desktop.App</StartupObject>
@@ -54,7 +54,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="$(TopLapRgbRoot)layouts\*.json" Link="layouts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TopLapRgbRoot)layouts\*.json" Link="TopLapRgb\layouts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

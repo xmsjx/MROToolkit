@@ -123,8 +123,14 @@
     {
       "id": "umi-nuc",
       "profile": "tongfang.ec.core",
-      "match": { "boardPrefixes": ["LAPKC"], "modelKeywords": ["NUC X15"] },
-      "channels": { "performanceMode": { "channel": "wmi-umi" }, "lightbar": { "channel": "umi-hdram" }, "logoLight": "none" }
+      "match": { "cpuVendors": ["Intel"], "boardPrefixes": ["LAPKC"], "modelKeywords": ["NUC X15"] },
+      "channels": { "performanceMode": { "channel": "wmi-umi" }, "lightbar": { "channel": "umi-hdram" }, "logoLight": "none", "controlMode": "none" }
+    },
+    {
+      "id": "umi-intel",
+      "profile": "tongfang.ec.core",
+      "match": { "cpuVendors": ["Intel"], "modelKeywords": ["Umi", "NUC", "X15"] },
+      "channels": { "performanceMode": { "channel": "wmi-umi" }, "controlMode": "none" }
     },
     {
       "id": "baolongda-t14-wujie14",

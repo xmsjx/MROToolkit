@@ -1047,4 +1047,15 @@ public static class WpfStrings
     public static string KeyboardLightingSwitching => L("正在切换…", "Switching...");
     public static string KeyboardLightingSwitchToTopLapRgbFailed => L("切换到 TopLapRGB 失败，已回退 MRT 原生。", "Failed to switch to TopLapRGB; reverted to MRT native.");
     public static string KeyboardLightingSwitchToNativeFailed => L("切回 MRT 原生失败，请重试。", "Failed to switch to MRT native; please try again.");
+
+    public static string ControlModeTongfangGcu => Get("ControlModeTongfangGcu");
+    public static string ControlModeTongfangEc => Get("ControlModeTongfangEc");
+    public static string ControlModeHint => Get("ControlModeHint");
+    public static string ControlModeSwitchToEcPrompt => Get("ControlModeSwitchToEcPrompt");
+    public static string ControlModeSwitchToGcuPrompt => Get("ControlModeSwitchToGcuPrompt");
+    public static string ControlModeCurrentFormat => Get("ControlModeCurrentFormat");
+    public static string ControlModeInstallGcuRequired => Get("ControlModeInstallGcuRequired");
+    public static string ControlModeImportFinishedHint => Get("ControlModeImportFinishedHint");
+    public static string ControlModeRemovedSuggestion => Get("ControlModeRemovedSuggestion");
+    public static string ControlModeCustomKeyHint => Get("ControlModeCustomKeyHint");
 }

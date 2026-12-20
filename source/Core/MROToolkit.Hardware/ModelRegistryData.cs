@@ -486,7 +486,8 @@ public sealed class ModelRegistryData
 			ReadOptionalStringArray(value, "boardPrefixes", id),
 			ReadOptionalStringArray(value, "modelKeywords", id),
 			ReadOptionalStringArray(value, "biosPrefixes", id),
-			ReadOptionalIntArray(value, "ecProjectIds", id));
+			ReadOptionalIntArray(value, "ecProjectIds", id),
+			ReadCpuVendors(value, id));
 		if (manifestMatch.IsEmpty)
 		{
 			throw new ModelRegistryDataException("machineManifests '" + id + "'.match is empty");
@@ -540,22 +541,35 @@ public sealed class ModelRegistryData
 		return list;
 	}
 
+	private static IReadOnlyList<string> ReadCpuVendors(JsonElement match, string id)
+	{
+		IReadOnlyList<string> vendors = ReadOptionalStringArray(match, "cpuVendors", id);
+		if (vendors == null)
+		{
+			return null;
+		}
+		foreach (string vendor in vendors)
+		{
+			if (!Enum.TryParse(vendor, ignoreCase: true, out CpuVendorKind _))
+			{
+				throw new ModelRegistryDataException("machineManifests '" + id + "'.match.cpuVendors contains unknown vendor '" + vendor + "'");
+			}
+		}
+		return vendors;
+	}
+
 	/// <summary>按声明顺序匹配机型；命中返回该条声明（含合并后的通道），未命中返回 null（= 走各功能自己的实时探测）。</summary>
 	public MachineManifest MatchManifest(string board, string model, string platformCode, string bios, out string reason)
-		=> MatchManifest(board, model, platformCode, bios, CpuVendor.IsIntel, -1, out reason);
+		=> MatchManifest(board, model, platformCode, bios, CpuVendor.Kind, -1, out reason);
 
 	private MachineManifest MatchManifest(string board, string model, string platformCode, string bios,
-		bool intelProcessor, int ecProjectId, out string reason)
+		CpuVendorKind vendor, int ecProjectId, out string reason)
 	{
 		reason = null;
 		foreach (MachineManifest manifest in Manifests)
 		{
 			if (manifest.Id == "wujie-lnl") continue;
-			if (manifest.Id == "umi-nuc" && !intelProcessor)
-			{
-				continue;
-			}
-			reason = manifest.Match.Hit(board, model, platformCode, bios, ecProjectId);
+			reason = manifest.Match.Hit(board, model, platformCode, bios, ecProjectId, vendor);
 			if (reason != null)
 			{
 				return manifest;
@@ -590,7 +604,7 @@ public sealed class ModelRegistryData
 		}
 		int ecProjectId = identity.TongfangFamily ? identity.TongfangEcProjectId : -1;
 		return MatchManifest(identity.Board, identity.Model, identity.ProjectId, identity.Bios,
-			identity.ProcessorVendor == CpuVendorKind.Intel, ecProjectId, out reason);
+			identity.ProcessorVendor, ecProjectId, out reason);
 	}
 
 	/// <summary>
@@ -612,7 +626,7 @@ public sealed class ModelRegistryData
 		}
 		int ecProjectId = query.TongfangFamily ? query.EcProjectId : -1;
 		MachineManifest machineManifest = MatchManifest(query.Board, query.Model, query.PlatformCode, null,
-			CpuVendor.IsIntel, ecProjectId, out reason);
+			query.ProcessorVendor, ecProjectId, out reason);
 		if (machineManifest != null)
 		{
 			return machineManifest;

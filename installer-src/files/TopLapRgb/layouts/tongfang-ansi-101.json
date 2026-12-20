@@ -1,0 +1,1040 @@
+{
+  "id": "tongfang-ansi-101",
+  "name": "同方系通用（101键）",
+  "width": 1.0,
+  "height": 0.316,
+  "coordOrigin": "topLeft",
+  "zones": [
+    {
+      "id": 0,
+      "name": "主键盘区"
+    },
+    {
+      "id": 1,
+      "name": "功能区"
+    },
+    {
+      "id": 2,
+      "name": "方向与编辑区"
+    },
+    {
+      "id": 3,
+      "name": "数字小键盘"
+    }
+  ],
+  "leds": [
+    {
+      "index": 0,
+      "id": "Esc",
+      "label": "Esc",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 1,
+      "id": "F1",
+      "label": "F1",
+      "x": 0.0521,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 2,
+      "id": "F2",
+      "label": "F2",
+      "x": 0.1043,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 3,
+      "id": "F3",
+      "label": "F3",
+      "x": 0.1564,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 4,
+      "id": "F4",
+      "label": "F4",
+      "x": 0.2086,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 5,
+      "id": "F5",
+      "label": "F5",
+      "x": 0.2607,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 6,
+      "id": "F6",
+      "label": "F6",
+      "x": 0.3129,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 7,
+      "id": "F7",
+      "label": "F7",
+      "x": 0.365,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 8,
+      "id": "F8",
+      "label": "F8",
+      "x": 0.4172,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 9,
+      "id": "F9",
+      "label": "F9",
+      "x": 0.4693,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 10,
+      "id": "F10",
+      "label": "F10",
+      "x": 0.5215,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 11,
+      "id": "F11",
+      "label": "F11",
+      "x": 0.5736,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 12,
+      "id": "F12",
+      "label": "F12",
+      "x": 0.6258,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 13,
+      "id": "ScreenCapture",
+      "label": "Sc",
+      "x": 0.6779,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 14,
+      "id": "PrtSc",
+      "label": "PrtSc",
+      "x": 0.7301,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 1
+    },
+    {
+      "index": 15,
+      "id": "Del",
+      "label": "Del",
+      "x": 0.7822,
+      "y": 0.0,
+      "width": 0.046,
+      "height": 0.0399,
+      "zone": 2
+    },
+    {
+      "index": 16,
+      "id": "Home",
+      "label": "Home",
+      "x": 0.8344,
+      "y": 0.0,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 2
+    },
+    {
+      "index": 17,
+      "id": "PgUp",
+      "label": "PgUp",
+      "x": 0.8773,
+      "y": 0.0,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 2
+    },
+    {
+      "index": 18,
+      "id": "PgDn",
+      "label": "PgDn",
+      "x": 0.9202,
+      "y": 0.0,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 2
+    },
+    {
+      "index": 19,
+      "id": "End",
+      "label": "End",
+      "x": 0.9632,
+      "y": 0.0,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 2
+    },
+    {
+      "index": 20,
+      "id": "Tilde",
+      "label": "` ~",
+      "x": 0.0,
+      "y": 0.046,
+      "width": 0.0399,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 21,
+      "id": "D1",
+      "label": "1 !",
+      "x": 0.046,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 22,
+      "id": "D2",
+      "label": "2 @",
+      "x": 0.1018,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 23,
+      "id": "D3",
+      "label": "3 #",
+      "x": 0.1577,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 24,
+      "id": "D4",
+      "label": "4 $",
+      "x": 0.2135,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 25,
+      "id": "D5",
+      "label": "5 %",
+      "x": 0.2693,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 26,
+      "id": "D6",
+      "label": "6 ^",
+      "x": 0.3252,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 27,
+      "id": "D7",
+      "label": "7 &",
+      "x": 0.381,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 28,
+      "id": "D8",
+      "label": "8 *",
+      "x": 0.4368,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 29,
+      "id": "D9",
+      "label": "9 (",
+      "x": 0.4926,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 30,
+      "id": "D0",
+      "label": "0 )",
+      "x": 0.5485,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 31,
+      "id": "Minus",
+      "label": "- _",
+      "x": 0.6043,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 32,
+      "id": "Equal",
+      "label": "= +",
+      "x": 0.6601,
+      "y": 0.046,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 33,
+      "id": "Backspace",
+      "label": "Backspace",
+      "x": 0.7178,
+      "y": 0.046,
+      "width": 0.1104,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 34,
+      "id": "NumLock",
+      "label": "Num",
+      "x": 0.8344,
+      "y": 0.046,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 35,
+      "id": "NumDiv",
+      "label": "/",
+      "x": 0.8773,
+      "y": 0.046,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 36,
+      "id": "NumMul",
+      "label": "*",
+      "x": 0.9202,
+      "y": 0.046,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 37,
+      "id": "NumMinus",
+      "label": "-",
+      "x": 0.9632,
+      "y": 0.046,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 38,
+      "id": "Tab",
+      "label": "Tab",
+      "x": 0.0,
+      "y": 0.092,
+      "width": 0.0675,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 39,
+      "id": "Q",
+      "label": "Q",
+      "x": 0.0736,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 40,
+      "id": "W",
+      "label": "W",
+      "x": 0.1294,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 41,
+      "id": "E",
+      "label": "E",
+      "x": 0.1853,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 42,
+      "id": "R",
+      "label": "R",
+      "x": 0.2411,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 43,
+      "id": "T",
+      "label": "T",
+      "x": 0.2969,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 44,
+      "id": "Y",
+      "label": "Y",
+      "x": 0.3528,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 45,
+      "id": "U",
+      "label": "U",
+      "x": 0.4086,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 46,
+      "id": "I",
+      "label": "I",
+      "x": 0.4644,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 47,
+      "id": "O",
+      "label": "O",
+      "x": 0.5202,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 48,
+      "id": "P",
+      "label": "P",
+      "x": 0.5761,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 49,
+      "id": "BracketL",
+      "label": "[ {",
+      "x": 0.6319,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 50,
+      "id": "BracketR",
+      "label": "] }",
+      "x": 0.6877,
+      "y": 0.092,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 51,
+      "id": "Backslash",
+      "label": "\\ |",
+      "x": 0.7485,
+      "y": 0.092,
+      "width": 0.0798,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 52,
+      "id": "Num7",
+      "label": "7",
+      "x": 0.8344,
+      "y": 0.092,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 53,
+      "id": "Num8",
+      "label": "8",
+      "x": 0.8773,
+      "y": 0.092,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 54,
+      "id": "Num9",
+      "label": "9",
+      "x": 0.9202,
+      "y": 0.092,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 55,
+      "id": "NumPlus",
+      "label": "+",
+      "x": 0.9632,
+      "y": 0.092,
+      "width": 0.0368,
+      "height": 0.0859,
+      "zone": 3
+    },
+    {
+      "index": 56,
+      "id": "CapsLock",
+      "label": "Caps",
+      "x": 0.0,
+      "y": 0.138,
+      "width": 0.0828,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 57,
+      "id": "A",
+      "label": "A",
+      "x": 0.089,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 58,
+      "id": "S",
+      "label": "S",
+      "x": 0.1448,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 59,
+      "id": "D",
+      "label": "D",
+      "x": 0.2006,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 60,
+      "id": "F",
+      "label": "F",
+      "x": 0.2564,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 61,
+      "id": "G",
+      "label": "G",
+      "x": 0.3123,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 62,
+      "id": "H",
+      "label": "H",
+      "x": 0.3681,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 63,
+      "id": "J",
+      "label": "J",
+      "x": 0.4239,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 64,
+      "id": "K",
+      "label": "K",
+      "x": 0.4798,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 65,
+      "id": "L",
+      "label": "L",
+      "x": 0.5356,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 66,
+      "id": "Semicolon",
+      "label": "; :",
+      "x": 0.5914,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 67,
+      "id": "Quote",
+      "label": "' \"",
+      "x": 0.6472,
+      "y": 0.138,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 68,
+      "id": "Enter",
+      "label": "Enter",
+      "x": 0.7086,
+      "y": 0.138,
+      "width": 0.1196,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 69,
+      "id": "Num4",
+      "label": "4",
+      "x": 0.8344,
+      "y": 0.138,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 70,
+      "id": "Num5",
+      "label": "5",
+      "x": 0.8773,
+      "y": 0.138,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 71,
+      "id": "Num6",
+      "label": "6",
+      "x": 0.9202,
+      "y": 0.138,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 72,
+      "id": "ShiftL",
+      "label": "LShift",
+      "x": 0.0,
+      "y": 0.184,
+      "width": 0.1074,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 73,
+      "id": "Z",
+      "label": "Z",
+      "x": 0.1135,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 74,
+      "id": "X",
+      "label": "X",
+      "x": 0.1693,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 75,
+      "id": "C",
+      "label": "C",
+      "x": 0.2252,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 76,
+      "id": "V",
+      "label": "V",
+      "x": 0.281,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 77,
+      "id": "B",
+      "label": "B",
+      "x": 0.3368,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 78,
+      "id": "N",
+      "label": "N",
+      "x": 0.3926,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 79,
+      "id": "M",
+      "label": "M",
+      "x": 0.4485,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 80,
+      "id": "Comma",
+      "label": ", <",
+      "x": 0.5043,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 81,
+      "id": "Period",
+      "label": ". >",
+      "x": 0.5601,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 82,
+      "id": "Slash",
+      "label": "/ ?",
+      "x": 0.616,
+      "y": 0.184,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 83,
+      "id": "ShiftR",
+      "label": "RShift",
+      "x": 0.684,
+      "y": 0.184,
+      "width": 0.1442,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 84,
+      "id": "Num1",
+      "label": "1",
+      "x": 0.8344,
+      "y": 0.184,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 85,
+      "id": "Num2",
+      "label": "2",
+      "x": 0.8773,
+      "y": 0.184,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 86,
+      "id": "Num3",
+      "label": "3",
+      "x": 0.9202,
+      "y": 0.184,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 87,
+      "id": "NumEnter",
+      "label": "Enter",
+      "x": 0.9632,
+      "y": 0.184,
+      "width": 0.0368,
+      "height": 0.0859,
+      "zone": 3
+    },
+    {
+      "index": 88,
+      "id": "CtrlL",
+      "label": "Ctrl",
+      "x": 0.0,
+      "y": 0.2301,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 89,
+      "id": "Fn",
+      "label": "Fn",
+      "x": 0.0558,
+      "y": 0.2301,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 90,
+      "id": "WinL",
+      "label": "Win",
+      "x": 0.1117,
+      "y": 0.2301,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 91,
+      "id": "AltL",
+      "label": "Alt",
+      "x": 0.1675,
+      "y": 0.2301,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 92,
+      "id": "Space",
+      "label": "Space",
+      "x": 0.2233,
+      "y": 0.2301,
+      "width": 0.2761,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 93,
+      "id": "AltR",
+      "label": "Alt",
+      "x": 0.5055,
+      "y": 0.2301,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 94,
+      "id": "Copilot",
+      "label": "Copilot",
+      "x": 0.5613,
+      "y": 0.2301,
+      "width": 0.0951,
+      "height": 0.0399,
+      "zone": 0
+    },
+    {
+      "index": 95,
+      "id": "Up",
+      "label": "↑",
+      "x": 0.7227,
+      "y": 0.2301,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 2
+    },
+    {
+      "index": 96,
+      "id": "Num0",
+      "label": "0",
+      "x": 0.8344,
+      "y": 0.2301,
+      "width": 0.0798,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 97,
+      "id": "NumDot",
+      "label": ".",
+      "x": 0.9202,
+      "y": 0.2301,
+      "width": 0.0368,
+      "height": 0.0399,
+      "zone": 3
+    },
+    {
+      "index": 98,
+      "id": "Left",
+      "label": "←",
+      "x": 0.6669,
+      "y": 0.2761,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 2,
+      "row": 5
+    },
+    {
+      "index": 99,
+      "id": "Down",
+      "label": "↓",
+      "x": 0.7227,
+      "y": 0.2761,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 2,
+      "row": 5
+    },
+    {
+      "index": 100,
+      "id": "Right",
+      "label": "→",
+      "x": 0.7785,
+      "y": 0.2761,
+      "width": 0.0497,
+      "height": 0.0399,
+      "zone": 2,
+      "row": 5
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 // NUC/UMI：风扇曲线写入 EC 表（后端）。表写入、风扇切换斜坡、隔离位一起处理。
+using System;
 using MROToolkit.Mode;
 
 namespace MROToolkit.Hardware
@@ -8,6 +9,7 @@ namespace MROToolkit.Hardware
 		internal static FanCurveApplyOutcome Save(string modeId, int[] cpu, int[] gpu,
 			byte[] cpuTemps, byte[] gpuTemps, bool push)
 		{
+			RememberTemps(modeId, cpuTemps, gpuTemps);
 			if (!push)
 			{
 				PerfModeService.Instance?.RecordFanCurves(modeId, cpu, gpu);
@@ -35,6 +37,34 @@ namespace MROToolkit.Hardware
 			}
 			return new FanCurveApplyOutcome(
 				ok ? FanCurveApplyStatus.Applied : FanCurveApplyStatus.SaveFailed, detail);
+		}
+
+		/// <summary>记住该档的风扇曲线温度轴（开机恢复自定义曲线时按同一条轴重写）。</summary>
+		private static void RememberTemps(string modeId, byte[] cpuTemps, byte[] gpuTemps)
+		{
+			try
+			{
+				string key = string.IsNullOrWhiteSpace(modeId) ? "active" : modeId;
+				if (cpuTemps != null && cpuTemps.Length > 0)
+				{
+					AppConfig.Set("ec_fan_cputemps_" + key, string.Join(",", cpuTemps));
+				}
+				if (gpuTemps != null && gpuTemps.Length > 0)
+				{
+					AppConfig.Set("ec_fan_gputemps_" + key, string.Join(",", gpuTemps));
+				}
+				AppConfig.Flush();
+				PerfModeSettings settings = PerfModeStore.LoadSettings(key);
+				PerfModeStore.SaveSettings(key, settings with
+				{
+					CpuCurveTemps = cpuTemps != null && cpuTemps.Length > 0 ? cpuTemps : settings.CpuCurveTemps,
+					GpuCurveTemps = gpuTemps != null && gpuTemps.Length > 0 ? gpuTemps : settings.GpuCurveTemps
+				});
+			}
+			catch (Exception ex)
+			{
+				Logger.WriteLine("[nuc-fan] 记录温度轴失败（已吞掉）：" + ex.Message);
+			}
 		}
 	}
 }

@@ -33,7 +33,7 @@ internal static class NucUmiCapabilityMap
 			return new NucUmiFacts(false, false, false, false, false, false,
 				false, false, false, false, false, false, false, false, false);
 		}
-		bool ecOnly = GcuEcExperimental.Enabled && !hw.IsGcuConnected;
+		bool ecOnly = TongfangEcControl.Enabled && !hw.IsGcuConnected;
 		return new NucUmiFacts(
 			hw.IsNucOnly,
 			hw.IsUmiMachine,

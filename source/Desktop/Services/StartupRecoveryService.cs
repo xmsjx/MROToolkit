@@ -55,7 +55,7 @@ internal static class StartupRecoveryService
 
     private static async Task RunAsync()
     {
-        Try("IsolationGuard", GcuEcMode.RefreshIsolationGuard);
+        Try("IsolationGuard", TongfangControlModeService.RefreshIsolationGuard);
         MechrevoHw? hw = await WaitForConnectedHwAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
         if (hw == null)
         {
@@ -65,20 +65,20 @@ internal static class StartupRecoveryService
         Logger.WriteLine("[startup-recovery] 后端已连接 ⇒ 开始启动恢复");
 
         // 隔离对齐放在最前面：EC 模式下如果官方 GCU 还开着，先关掉再继续后面的恢复与就绪。
-        // GCU 模式下已开启隔离则只关界面，不动 GCU 服务。
+        // TongfangGCU下已开启隔离则只关界面，不动 GCU 服务。
         Try("OfficialConsoleIsolation.AlignBeforeReady", () =>
         {
             if (MROToolkit.Helpers.OfficialConsoleIsolation.UsesLocalControl)
             {
                 (bool ok, string detail) = MROToolkit.Helpers.OfficialConsoleIsolation.EnsureEcModeIsolation();
-                Logger.WriteLine("[startup-recovery] EC 模式隔离对齐 ⇒ " + (ok ? "完成" : "未完全生效")
+                Logger.WriteLine("[startup-recovery] TongfangEC 隔离对齐 ⇒ " + (ok ? "完成" : "未完全生效")
                     + " · " + detail);
-                Logger.WriteLine("[startup-recovery] 按键上报=" + MROToolkit.Hardware.GcuEcExperimental.TryEnableHotkeyNotify());
+                Logger.WriteLine("[startup-recovery] 按键上报=" + MROToolkit.Hardware.TongfangEcControl.TryEnableHotkeyNotify());
             }
             else
             {
                 (bool ok, string detail) = MROToolkit.Helpers.OfficialConsoleIsolation.EnsureGcuModeUiIsolation();
-                Logger.WriteLine("[startup-recovery] GCU 模式界面隔离 ⇒ " + (ok ? "完成" : "未完成") + " · " + detail);
+                Logger.WriteLine("[startup-recovery] TongfangGCU 界面隔离 ⇒ " + (ok ? "完成" : "未完成") + " · " + detail);
             }
         });
 

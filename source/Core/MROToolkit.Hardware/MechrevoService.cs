@@ -175,8 +175,18 @@ public class MechrevoService
 	}
 
 
-	public int CurrentMode => (_hw.Wujie16ProSoftwareCustomActive || _hw.EmdoorSoftwareCustomActive) ? 3
-		: (_hw.IsIp3Mold || _hw.IsEmdoorEwmiMachine || _hw.UsesWujie16ProWmi) && _hw.OperatingMode < 0 ? -1 : OpToMode(_hw.OperatingMode);
+	public int CurrentMode
+	{
+		get
+		{
+			if (_hw.IsNucUmiFamily)
+			{
+				return NucPerformanceMode.TryReadVisualMode(out int nucMode) ? nucMode : -1;
+			}
+			return (_hw.Wujie16ProSoftwareCustomActive || _hw.EmdoorSoftwareCustomActive) ? 3
+				: (_hw.IsIp3Mold || _hw.IsEmdoorEwmiMachine || _hw.UsesWujie16ProWmi) && _hw.OperatingMode < 0 ? -1 : OpToMode(_hw.OperatingMode);
+		}
+	}
 
 	/// <summary>切换失败后主动获取 GCU 当前模式，用于纠正显示。
 	/// GCU 对紧连切换指令处理慢（数秒）且完成后推送不及时，因此周期性 GETSTATUS 直至拿到变化后的稳定值。</summary>
@@ -268,7 +278,7 @@ public class MechrevoService
 	public static bool IsSilentTurboActive => ReadSilentTurboState() == true;
 
 	private static bool UsesLocalTurboSubMode(MechrevoHw hw) =>
-		GcuEcMode.IsEcMode && (GcuEcMode.IsRuntimeActive || !hw.IsGcuConnected);
+		TongfangControlModeService.IsEcMode && (TongfangControlModeService.IsRuntimeActive || !hw.IsGcuConnected);
 
 	internal static bool CanSwitchTurboSubMode(MechrevoHw? hw)
 	{
@@ -547,19 +557,47 @@ public class MechrevoService
 			//    否则"目标功耗 ≥ 60W 先切狂暴再下发 SMU"这条会被一起跳过。
 			if (mode == 3 && hw != null && hw.CustomModeIsLocalOnly)
 			{
-				Logger.WriteLine("[gcu-ec] SwitchMode(3) 跳过：SMU 机型没有独立 EC 自定义档，本次不写 EC 门控");
+				Logger.WriteLine("[tongfang-ec] SwitchMode(3) 跳过：SMU 机型没有独立 EC 自定义档，本次不写 EC 门控");
 				ModeControl.SyncExternalModeStatic(mode);
 				ModeChanged?.Invoke(mode);
 				return ModeSwitchResult.Ok;
 			}
-			if (hw != null && GcuEcMode.IsEcMode && !hw.IsGcuConnected)
+			if (hw != null && hw.IsNucUmiFamily && TongfangControlModeService.IsEcMode && !hw.IsGcuConnected)
 			{
-				bool ecOk = GcuEcExperimental.TryApplyMode(mode, out string ecDetail);
-				Logger.WriteLine($"[gcu-ec] SwitchMode({mode}) 本地 EC ⇒ {ecOk} · {ecDetail}");
+				if (mode == 3)
+				{
+					NucPerformanceMode.ClearExtremeMarker();
+					Logger.WriteLine("[nuc-mode] SwitchMode(3) 自定义档由本机参数承担，不写固件档位字节");
+					ModeControl.SyncExternalModeStatic(mode);
+					ModeChanged?.Invoke(mode);
+					return ModeSwitchResult.Ok;
+				}
+				bool nucOk = NucPerformanceMode.TryApply(mode, out string nucDetail);
+				Logger.WriteLine($"[nuc-mode] SwitchMode({mode}) 本地 EC ⇒ {nucOk} · {nucDetail}");
+				if (nucOk)
+				{
+					if (NucPerformanceMode.TryReadVisualMode(out int nucVisualMode))
+					{
+						int nucOperatingMode = NucPerformanceMode.ToOperatingMode(nucVisualMode);
+						if (nucOperatingMode >= 0)
+						{
+							hw.NoteEcOperatingMode(nucOperatingMode);
+						}
+					}
+					ModeControl.SyncExternalModeStatic(mode);
+					ModeChanged?.Invoke(mode);
+					return ModeSwitchResult.Ok;
+				}
+				return ModeSwitchResult.Failed;
+			}
+			if (hw != null && TongfangControlModeService.IsEcMode && !hw.IsGcuConnected)
+			{
+				bool ecOk = TongfangEcControl.TryApplyMode(mode, out string ecDetail);
+				Logger.WriteLine($"[tongfang-ec] SwitchMode({mode}) 本地 EC ⇒ {ecOk} · {ecDetail}");
 				if (ecOk)
 				{
 					// 切档已由 EC 回读确认（TryApplyMode 内部对过 mode 字节）⇒ 回填字段，别让它停在 -1。
-					if (GcuEcExperimental.TryReadVisualMode(out int ecVisualMode))
+					if (TongfangEcControl.TryReadVisualMode(out int ecVisualMode))
 					{
 						hw.NoteEcOperatingMode(ecVisualMode);
 					}
@@ -3320,7 +3358,7 @@ public class MechrevoService
 					return nucConfirmed;
 				}
 			}
-			if (!_hw.IsGcuConnected && GcuEcMode.IsEcMode
+			if (!_hw.IsGcuConnected && TongfangControlModeService.IsEcMode
 				&& TongfangCopilotKey.IsSupported(BackendRouter.CurrentIdentity)
 				&& string.Equals(key, "copilot", StringComparison.Ordinal))
 			{
@@ -3634,7 +3672,7 @@ public class MechrevoService
 
 	public Task<bool> SwitchCpuAdvancedPerformance(bool on)
 	{
-		if (GcuEcMode.IsEcMode)
+		if (TongfangControlModeService.IsEcMode)
 		{
 			return Task.FromResult(UefiBiosMenu.TrySet(on, out _, out string detail)
 				&& LogEcBiosMenuResult(on, detail));
@@ -5134,7 +5172,7 @@ public Task<bool> SetKeyboardEffect(string effect, int light = 4, int speed = 1,
 		// 白光键盘没有颜色/灯效/速度：效果只决定开关，亮度沿用 EC 当前档位。
 		//  不发 Keyboard/Ctrl 帧：那些帧是 RGB 那套的字段，会把 EC 档位覆盖回去。
 		// 只针对白光键盘：单分区 RGB（有颜色/效果）仍走原链路。
-		if (EcKeyboardLight.IsWhiteOnly || GcuEcKeyboard.IsEcWhite)
+		if (EcKeyboardLight.IsWhiteOnly || TongfangEcKeyboard.IsEcWhite)
 		{
 			bool whiteOn = !MechrevoHw.IsLightEffectOff(effect);
 			int whiteLevel = 2;
@@ -5414,6 +5452,11 @@ public Task<bool> SetKeyboardEffect(string effect, int light = 4, int speed = 1,
 		{
 			if (!SupportsLightTopic(topic))
 			{
+				return false;
+			}
+			if (IsGcuLightbarPlaceholder(topic))
+			{
+				Logger.WriteError("[light] GCU 灯带处于占位状态（未识别到灯带设备）⇒ 跳过效果下发：" + topic);
 				return false;
 			}
 			// TopLapRGB 宿主接管键盘期间跳过旧固件下发；返回 true 让上层静默视为成功。
@@ -6202,6 +6245,11 @@ public Task<bool> SetKeyboardEffect(string effect, int light = 4, int speed = 1,
 			{
 				return false;
 			}
+			if (IsGcuLightbarPlaceholder(topic))
+			{
+				Logger.WriteError("[light] GCU 灯带处于占位状态（未识别到灯带设备）⇒ 跳过电源下发：" + topic);
+				return false;
+			}
 			await _hw.Publish(topic, new Dictionary<string, object>
 			{
 				["function"] = "SetPower",
@@ -6562,6 +6610,15 @@ public Task<bool> SetKeyboardEffect(string effect, int light = 4, int speed = 1,
 			MROToolkit.Hardware.Architecture.FeatureGateShadow.LogFeature(feature.Value, _hw, legacySupported, "service-dispatch", "dispatch");
 		}
 		return supported;
+	}
+
+	private bool IsGcuLightbarPlaceholder(string topic)
+	{
+		if (!_hw.IsGcuConnected || _hw.HasResolvedLightbarType || !_hw.LightbarStatusPlaceholderSeen)
+		{
+			return false;
+		}
+		return LightTopicToQuickSwitchKey(topic) is "lightbar" or "logolight" or "hingelight" or "synclight";
 	}
 
 	internal static string? LightTopicToQuickSwitchKey(string topic)

@@ -60,7 +60,7 @@ internal sealed class BaolongdaWmiBackend : IBackendModule
 		FeatureDeclaration refreshRate = new FeatureDeclaration(FeatureAvailability.Supported,
 			BackendChannel.Local, "Windows 显示通道", new[] { "win32:EnumDisplaySettings" });
 		// 宝龙达模具没有 GCU（无 GCUService/GCUBridge，也没有 GCU 载荷可写），
-		// 「GCU 模式 / EC 模式」对本模具不是一个选项 ⇒ 由后端判据直接声明不支持，界面不再自己判。
+		// 「TongfangGCU / EC 模式」对本模具不是一个选项 ⇒ 由后端判据直接声明不支持，界面不再自己判。
 		FeatureDeclaration controlModeSwitch = new FeatureDeclaration(FeatureAvailability.Unsupported,
 			BackendChannel.None, "宝龙达模具没有 GCU 服务", new[] { "wmi:Baolongda.NoGcu" });
 

@@ -46,22 +46,29 @@ public readonly record struct ManifestQuery(string? Board, string? Model, string
 
 	/// <summary>EC 0x0740 项目号；未读到时为 -1。</summary>
 	public int EcProjectId { get; init; } = -1;
+
+	/// <summary>处理器厂商（CPU 厂商约束）；默认取当前机器。</summary>
+	internal CpuVendorKind ProcessorVendor { get; init; } = CpuVendor.Kind;
 }
 
-/// <summary>机型匹配条件：平台码 / 板号前缀 / 型号关键字，任一命中即算命中。</summary>
+/// <summary>
+/// 机型匹配条件：平台码 / 板号前缀 / 型号关键字 / BIOS 前缀 / EC 项目号，任一命中即算命中；
+/// <see cref="CpuVendors" /> 非空时是整条声明的硬约束（厂商不在列表里一律不命中）。
+/// </summary>
 public sealed class ManifestMatch
 {
 	private static readonly IReadOnlyList<string> Empty = Array.Empty<string>();
 
 	public ManifestMatch(IReadOnlyList<string>? platformCodes = null, IReadOnlyList<string>? boardPrefixes = null,
 		IReadOnlyList<string>? modelKeywords = null, IReadOnlyList<string>? biosPrefixes = null,
-		IReadOnlyList<int>? ecProjectIds = null)
+		IReadOnlyList<int>? ecProjectIds = null, IReadOnlyList<string>? cpuVendors = null)
 	{
 		PlatformCodes = platformCodes ?? Empty;
 		BoardPrefixes = boardPrefixes ?? Empty;
 		ModelKeywords = modelKeywords ?? Empty;
 		BiosPrefixes = biosPrefixes ?? Empty;
 		EcProjectIds = ecProjectIds ?? Array.Empty<int>();
+		CpuVendors = cpuVendors ?? Empty;
 	}
 
 	public IReadOnlyList<string> PlatformCodes { get; }
@@ -76,12 +83,24 @@ public sealed class ManifestMatch
 	/// <summary>EC 0x0740 项目号。</summary>
 	public IReadOnlyList<int> EcProjectIds { get; }
 
+	/// <summary>处理器厂商约束（如 <c>["Intel"]</c>）；空 = 不限厂商。</summary>
+	public IReadOnlyList<string> CpuVendors { get; }
+
 	public bool IsEmpty => PlatformCodes.Count == 0 && BoardPrefixes.Count == 0 && ModelKeywords.Count == 0
-		&& BiosPrefixes.Count == 0 && EcProjectIds.Count == 0;
+		&& BiosPrefixes.Count == 0 && EcProjectIds.Count == 0 && CpuVendors.Count == 0;
 
 	/// <summary>命中返回命中的那一条依据（写日志用），未命中原样返回 null。</summary>
-	public string? Hit(string? board, string? model, string? platformCode, string? bios = null, int ecProjectId = -1)
+	public string? Hit(string? board, string? model, string? platformCode, string? bios = null, int ecProjectId = -1) =>
+		Hit(board, model, platformCode, bios, ecProjectId, CpuVendorKind.Unknown);
+
+	/// <summary>带处理器厂商约束的匹配入口（内部使用；<see cref="CpuVendors" /> 为空时厂商不参与判定）。</summary>
+	internal string? Hit(string? board, string? model, string? platformCode, string? bios, int ecProjectId,
+		CpuVendorKind vendor)
 	{
+		if (CpuVendors.Count > 0 && !MatchesVendor(vendor))
+		{
+			return null;
+		}
 		if (ecProjectId >= 0)
 		{
 			foreach (int projectId in EcProjectIds)
@@ -125,6 +144,19 @@ public sealed class ManifestMatch
 			}
 		}
 		return null;
+	}
+
+	private bool MatchesVendor(CpuVendorKind vendor)
+	{
+		string vendorName = vendor.ToString();
+		foreach (string required in CpuVendors)
+		{
+			if (string.Equals(required, vendorName, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 }
 

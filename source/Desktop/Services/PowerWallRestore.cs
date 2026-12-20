@@ -56,6 +56,15 @@ internal static class PowerWallRestore
 				Logger.WriteLine("[power-wall] startup restore skipped: " + LastDetail);
 				return false;
 			}
+			string intentId = MROToolkit.Mode.PerfModeStore.BootIntentId
+				?? MROToolkit.Mode.PerfModeStore.ActiveModeId;
+			if (string.IsNullOrWhiteSpace(intentId)
+				|| !intentId.StartsWith("custom", StringComparison.OrdinalIgnoreCase))
+			{
+				LastDetail = "active mode is not custom (" + intentId + ")";
+				Logger.WriteLine("[power-wall] startup restore skipped: " + LastDetail);
+				return false;
+			}
 			int pl1 = AppConfig.Get(KeyPl1, 0);
 			int pl2 = AppConfig.Get(KeyPl2, 0);
 			int pl4 = AppConfig.Get(KeyPl4, 0);

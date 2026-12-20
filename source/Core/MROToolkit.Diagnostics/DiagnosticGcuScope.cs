@@ -8,7 +8,7 @@ internal static class DiagnosticGcuScope
 {
 	internal static bool IsApplicable()
 	{
-		if (GcuEcMode.IsEcMode)
+		if (TongfangControlModeService.IsEcMode)
 			return false;
 
 		MechrevoBackendKind activeBackend = Program.hw?.ActiveBackend ?? MechrevoBackendKind.None;
@@ -16,8 +16,8 @@ internal static class DiagnosticGcuScope
 			return false;
 
 		MachineIdentity identity = BackendRouter.LastDecision?.Identity ?? MachineIdentity.CollectForDiagnostics(includeGcuFacts: false);
-		return identity.TongfangFamily
-			&& (GcuEcMode.GcuServiceKeyExists("GCUBridge") || GcuEcMode.GcuServiceKeyExists("GCUService"));
+		return TongfangControlModeService.IsGcuSupported(identity)
+			&& (TongfangControlModeService.GcuServiceKeyExists("GCUBridge") || TongfangControlModeService.GcuServiceKeyExists("GCUService"));
 	}
 
 	private static readonly Regex SummaryFields = new(@" · (?:gcuInstalled|gcuVariant|payload)=[^·|]*(?= · | \||$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

@@ -27,7 +27,7 @@ namespace MROToolkit.Hardware
 			{
 				int[] fiveDuties = EcFanFivePoint.Sample(cpuTemps, cpu);
 				bool fiveOk = EcFanFivePoint.TrySet(fiveDuties, out string fiveDetail);
-				Logger.WriteError("[gcu-ec] 五点风扇" + (fiveOk ? "已写入：" : "写入失败：") + fiveDetail);
+				Logger.WriteError("[tongfang-ec] 五点风扇" + (fiveOk ? "已写入：" : "写入失败：") + fiveDetail);
 				PerfModeSettings fiveBefore = PerfModeStore.LoadSettings(modeId);
 				PerfModeStore.SaveSettings(modeId, fiveBefore with
 				{
@@ -62,7 +62,7 @@ namespace MROToolkit.Hardware
 				FanCurveOn = ok ? true : beforeSettings.FanCurveOn
 			});
 			detail += " " + isoDetail + " " + rampDetail;
-			Logger.WriteError("[gcu-ec] 自定义风扇应用 ok=" + ok + " " + detail);
+			Logger.WriteError("[tongfang-ec] 自定义风扇应用 ok=" + ok + " " + detail);
 			return new FanCurveApplyOutcome(
 				ok ? FanCurveApplyStatus.Applied : FanCurveApplyStatus.SaveFailed, detail);
 		}

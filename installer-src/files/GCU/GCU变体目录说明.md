@@ -1,10 +1,10 @@
 # GCU 变体目录说明（为「外置 GCU 挂载包」做参考）
 
 本目录文件：`installer-src\files\GCU\gcu-variants.json`（机器可读，**纯 ASCII**）+ 本说明。
-用途：把**五个 GCU 载荷变体**（`1020` / `30` / `40` / `50` / `WJXY`）的身份（文件数、字节数、7z 体积）、
+用途：把**三个 GCU 载荷变体**（`30` / `40` / `50`）的身份（文件数、字节数、7z 体积）、
 安装期解压/规整后的形态、以及变体判据，集中成一份**可复核**的目录，作为将来做「外置 GCU 挂载包」的准备与参考。
 
-> ⚠️ **2026-10-14 结构变更（本轮）**：随包载荷从「base 树 + 覆盖层」改成 **5 个独立完整 7z**
+> ⚠️ **2026-10-14 结构变更（本轮）**：随包载荷从「base 树 + 覆盖层」改成 **3 个独立完整 7z**
 > （每代一份、无共用树），安装期由 `Install-Gcu.ps1` 按选中变体解压并**直接落地**到
 > `{app}\GCU\AiStoneService\...`。**40B 覆盖层整体已移除，40 系一律走 `40`。**
 >
@@ -13,7 +13,7 @@
 > `C:\Program Files\L-Mechrevo\GCU\AiStoneService\` 而不是 shard，而 payload 应该作为临时文件
 > 而不是安装到安装目录里面」·「ps1 留 卸载用到的 7z 不留 没用到的 GCU 也不留」·
 > 「logo 放在 GCU 文件夹」·「按你建议来 如果 bat 确实内容重复就不要」。
-> ⇒ ⛔ 不再有 `{app}\GCU\payload\<变体名>\` 这一层；5 个 7z 与 `7za.exe` 是**安装期临时文件**
+> ⇒ ⛔ 不再有 `{app}\GCU\payload\<变体名>\` 这一层；3 个 7z 与 `7za.exe` 是**安装期临时文件**
 > （`[Files] Flags: dontcopy` → 解到 `{tmp}` → 解压完即删），装完不留；`shared\` 这个层级本身
 > 也不再落盘（内容按目的地铺开）。
 >
@@ -31,17 +31,15 @@
 
 | 路径 | 体积 | 说明 |
 |------|------|------|
-| `payload\1020.7z` | 9,167,136 B | 10/16/20 系（GamingCenterU 世代，内部 `20\UniwillService`） |
 | `payload\30.7z` | 8,802,015 B | 30 系（内部 `30\UniwillService`） |
-| `payload\40.7z` | 14,444,731 B | 40 系（内部 `40\AiStoneService`）——**40 系唯一载荷** |
-| `payload\50.7z` | 15,477,703 B | 50 系（内部 `50\AiStoneService`，另有同级 `logo\` / `UWACPIDriver\`，**都不铺**） |
-| `payload\WJXY.7z` | 17,484,769 B | XINGYAO / LNL 机器专用（内部 `WJXY\AiStoneService`） |
+| `payload\40.7z` | 14,444,731 B | 40 系（内部 `40\AiStoneService`）；staging 中没有 40.7z 时回退 50.7z |
+| `payload\50.7z` | 17,106,392 B | 50 系（内部 `50\AiStoneService`，另有同级 `logo\` / `UWACPIDriver\`，**都不铺**） |
 | `7za.exe` | 1,335,808 B | ⭐ 已移到 `installer-src\files\7za.exe`；7-Zip **26.04 x64** console，安装期解压工具（`dontcopy`），装到 `{app}` 根目录 |
 | `logo\Language\` | 2 文件 / 58,503 B | 由 owner 定位于此（与 `AiStoneService` 同级），落 `{app}\GCU\logo\Language\` |
 | `shared\` | 2 文件 / 2,706 B | 只剩 `README.txt` / `NOTICE.txt`（另 3 个 `.bat` 已删），落 `{app}\GCU\` |
 | `payload-old\` | 281 文件 / 118.4 MB | ⛔ **回退用旧目录树，只读，勿删勿改** |
 
-⚠️ 上表涉及的 6 个安装期文件（5 个 7z + `installer-src\files\7za.exe`）在 `[Files]` 里是 `Flags: dontcopy`：
+⚠️ 上表涉及的 4 个安装期文件（3 个 7z + `installer-src\files\7za.exe`）在 `[Files]` 里是 `Flags: dontcopy`：
 **它们不属于安装文件集**，只在 setup 进程存活期间被解到 `{tmp}` 使用，装完 `{app}` 里不会出现。
 
 `shared\` 现存清单（每项均与旧 base 树逐字节相同，已实测 `same=True`）：
@@ -69,8 +67,8 @@
 
 1. **`[3/8]` 先备份用户数据**（`UserPofiles` / `UserFanTables` →
    `%TEMP%\.lm-gcu-userdata-<时间戳>\`；⛔ 不再落在安装目录里）；
-2. **选 7z**：由 `Select-GcuPayload.ps1 -Variant Auto` 判定 → `Get-GcuPayloadArchive -Variant <V>` 得到
-   `payload\<V>.7z`（在 `-StagingRoot` = `{tmp}` 下）；
+2. **选 7z**：由 `Select-GcuPayload.ps1 -Variant Auto` 判定 → `Get-GcuPayloadArchiveFor` 得到
+   `payload\<V>.7z`（在 `-StagingRoot` = `{tmp}` 下）；40 系有 `40.7z` 用 `40.7z`，没有则回退 `50.7z`；
 3. **解压到临时目录**（`7za.exe x -o<tmp> -y <archive>`），断言内层根与目录一致，并检查
    `GCUService.exe` / `GCUBridge.exe` 齐备；
 4. **`[4/8]` 先验签**（`Assert-SignedFile`：`GCUBridge.exe` / `GCUService.exe` / `UWACPIDriver.sys`），
@@ -103,11 +101,10 @@ AiStoneService**）。⇒ 改名不会打断自引用，反而让老的 `Uniwill
 
 判定顺序：
 
-1. `-Variant <1020|30|40|50|WJXY>` 显式指定 → 直接用，跳过硬件判定；
+1. `-Variant <30|40|50>` 显式指定 → 直接用，跳过硬件判定；
    其他任何值（含 `Auto`、未知值如 `99`）→ 落到第 2 步。
-2. **机型串含 `XINGYAO` 或 `LNL`（大小写不敏感）→ `WJXY`**；
-3. 否则走既有的 30/40/50 判据（GPU 营销名 / NVIDIA PCI device-id 高位）；
-4. 什么都判不出来 → **走现有兜底（50 系）并记日志**，⛔ **不静默乱选**。
+2. 走既有的 30/40/50 判据（GPU 营销名 / NVIDIA PCI device-id 高位）；
+3. 什么都判不出来 → **走现有兜底（50 系）并记日志**，⛔ **不静默乱选**。
 
 ⛔ **40B 已整体移除**：`-Variant 40B` 现在按 `40` 处理（只打印一条 "retired" 日志）。
 `GcuVariantFamily.cs` 仍保留 `Resolve("40B") = "40"`，仅为兼容上一版在机器上写下的旧注册表值。
@@ -121,7 +118,6 @@ GcuVariantSelection | variant=<V> | archive=<file.7z> | note=<机型串 + 命中
 例：
 
 ```
-GcuVariantSelection | variant=WJXY | archive=WJXY.7z | note=machine string 'MECHREVO XINGYAO Series' contains a WJXY keyword -> WJXY special variant
 GcuVariantSelection | variant=50 | archive=50.7z | note=GPU generation judge: UNKNOWN (...) | GPU generation unresolved -> safety floor 50 payload (no silent guessing)
 ```
 
@@ -154,7 +150,7 @@ $v.Sha256
   `install_script.iss` 中指向它们的 `Source:` 已全部删除（旧树在 `payload-old\` 只读保留）。
 * 40B 询问（"是否支持核显模式"）：`install_script.iss` 的 `AskGcuVariantFromUser` /
   `IsGcu40BPayloadUsable` 已整个删除，40 系直接走 `40`。
-* `install_script.iss` 卸载项 `{app}\GCU\payload2` 已删；`{app}\GCU\payload` 保留（5 个 7z +
+* `install_script.iss` 卸载项 `{app}\GCU\payload2` 已删；`{app}\GCU\payload` 保留（3 个 7z +
   解压产物都在它下面）。
 * `install_script.iss` 升级回灌里的「变体级 `payload\<变体>\…\UserPofiles|UserFanTables`」
   写入已移除（7z 解压晚于该步，写过去只会打到上一轮的旧树甚至打空）。

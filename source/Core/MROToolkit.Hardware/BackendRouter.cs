@@ -44,6 +44,10 @@ internal static class BackendRouter
 		GcuGenerationSupported,
 		MifsLegacyCompatible,
 		TongfangFamily,
+		// 同方控制模式（TongfangEC / TongfangGCU）策略事实：GCU 规则与 TongfangEc 接管只看这两个事实，
+		// 不再直接复用大类 TongfangFamily（大类含 Intel NUC/UMI 等固定 TongfangEC 的机型）。
+		TongfangGcuSupported,
+		TongfangControlScope,
 		//  运行期可用性事实：同一张表在"能连上"的情况下才选得到对应后端
 		GcuReachable,
 		NucLocalReady,
@@ -82,7 +86,7 @@ internal static class BackendRouter
 				hw.IsGcuConnected,
 				hw.NucLocalReady,
 				hw.XingyaoLocalReady,
-				GcuEcMode.IsEcMode);
+				TongfangControlModeService.IsEcMode);
 		}
 	}
 
@@ -120,25 +124,25 @@ internal static class BackendRouter
         // 10/16/20 系按 EC 项目号与 ACPIDriver 证据直接走本地同方 EC。
         new RuleSpec(11, "Tongfang 10/16/20 family -> TongfangEc", MechrevoBackendKind.TongfangEc,
             new[] { new RuleCondition(RouteFact.TongfangFamily), new RuleCondition(RouteFact.Tongfang1020Family) }),
-        new RuleSpec(3, "gpu gen 30/40/50 && GCU service installed && payload present && GCU reachable -> Gcu", MechrevoBackendKind.Gcu,
-            new[] { new RuleCondition(RouteFact.TongfangFamily), new RuleCondition(RouteFact.Tongfang1020Family, false),
+        new RuleSpec(3, "gpu gen 30/40/50 && GCU supported && service installed && payload present && GCU reachable -> Gcu", MechrevoBackendKind.Gcu,
+            new[] { new RuleCondition(RouteFact.TongfangGcuSupported),
                 new RuleCondition(RouteFact.GcuServiceInstalled), new RuleCondition(RouteFact.GcuPayloadPresent),
                 new RuleCondition(RouteFact.GcuGenerationSupported), new RuleCondition(RouteFact.GcuReachable) }),
         // ④ 同方系：服务 + 载荷 + 连得上（代际未知也走这一条）。
-        new RuleSpec(4, "GCU service installed && payload present && GCU reachable -> Gcu", MechrevoBackendKind.Gcu,
-            new[] { new RuleCondition(RouteFact.TongfangFamily), new RuleCondition(RouteFact.Tongfang1020Family, false),
+        new RuleSpec(4, "GCU supported && service installed && payload present && GCU reachable -> Gcu", MechrevoBackendKind.Gcu,
+            new[] { new RuleCondition(RouteFact.TongfangGcuSupported),
                 new RuleCondition(RouteFact.GcuServiceInstalled), new RuleCondition(RouteFact.GcuPayloadPresent),
                 new RuleCondition(RouteFact.GcuReachable) }),
 		// ⑥ 同方系：GCU 不可达 + 已选 EC 直连 ⇒ 本地 ACPI/EC 接管（EC-only）。
-        new RuleSpec(6, "Tongfang family && GCU unreachable && EC mode selected -> TongfangEc", MechrevoBackendKind.TongfangEc,
-			new[] { new RuleCondition(RouteFact.TongfangFamily), new RuleCondition(RouteFact.Tongfang1020Family, false),
+        new RuleSpec(6, "Tongfang control scope && GCU unreachable && TongfangEC selected -> TongfangEc", MechrevoBackendKind.TongfangEc,
+			new[] { new RuleCondition(RouteFact.TongfangControlScope),
 				new RuleCondition(RouteFact.GcuReachable, false), new RuleCondition(RouteFact.EcLocalAvailable) }),
         // ⑦ 老同方接口：MICommonInterface(legacy GUID) 且未装 GCU。
         new RuleSpec(7, "MICommonInterface(legacy GUID) && no GCU service -> LegacyMifs", MechrevoBackendKind.LegacyMifs,
             new[] { new RuleCondition(RouteFact.TongfangFamily), new RuleCondition(RouteFact.MifsLegacyCompatible), new RuleCondition(RouteFact.GcuServiceInstalled, false) }),
-        // ⑧ 同方系（声明判据）：装没装 GCU 都归同方通道。
-        new RuleSpec(8, "Tongfang family -> Gcu（无 GCU 时由本地 EC 接管）", MechrevoBackendKind.Gcu,
-            new[] { new RuleCondition(RouteFact.TongfangFamily) })
+        // ⑧ 同方系（声明判据）：支持 TongfangGCU 的机型装没装 GCU 都归同方通道。
+        new RuleSpec(8, "TongfangGCU supported -> Gcu（无 GCU 时由本地 EC 接管）", MechrevoBackendKind.Gcu,
+            new[] { new RuleCondition(RouteFact.TongfangGcuSupported) })
 	};
 	/// <summary>当前生效规则表（可被 <see cref="ReloadRulesIfChanged" /> 原子替换）。</summary>
 	private static BackendRuleStore.RuleTable _table = BackendRuleStore.Load(BuiltInRules, MechrevoBackendKind.None);
@@ -207,9 +211,8 @@ internal static class BackendRouter
 			"板号白名单 MRID6 / MRID6-* 与 T14 模具（WUJIE14 / T14x）都走宝龙达 WMI；无 GCU"),
 		new BackendDeclaration(MechrevoBackendKind.Gcu, "GCU",
 			new[] { "gcuServiceInstalled", "gpuGeneration" },
-			identity => identity.TongfangFamily && !identity.WujieLnlFamily && !identity.Tongfang1020Family && !identity.BaolongdaWhitelisted
-				&& !identity.BaolongdaT14Family && !identity.Xingyao14Family && !identity.IsIntelNuc,
-			"仅同方机型可走 GCU；已声明本地后端的机型除外"),
+			identity => TongfangControlModeService.IsGcuSupported(identity),
+			"仅支持 TongfangGCU 控制模式的同方机型可走 GCU；10/16/20 系与 Intel NUC/UMI 固定 TongfangEC"),
 		new BackendDeclaration(MechrevoBackendKind.LegacyMifs, "LegacyMifs",
 			new[] { "mifsClass" },
 			identity => !identity.WujieIp3 && !identity.BaolongdaWhitelisted && identity.MifsLegacyCompatible && !identity.GcuServiceInstalled,
@@ -370,6 +373,8 @@ internal static class BackendRouter
 			RouteFact.GcuGenerationSupported => IsGcuGeneration(identity.GpuGeneration),
 			RouteFact.MifsLegacyCompatible => identity.MifsLegacyCompatible,
 			RouteFact.TongfangFamily => identity.TongfangFamily,
+			RouteFact.TongfangGcuSupported => TongfangControlModeService.IsGcuSupported(identity),
+			RouteFact.TongfangControlScope => TongfangControlModeService.IsTongfangEcModeScope(identity),
 			// 声明层（未提供可用性）按"会连上"处理，运行层按真实连接证据；NUC/星耀/EC 只在运行层成立。
 			RouteFact.GcuReachable => availability == null || av.GcuReachable,
 			RouteFact.NucLocalReady => identity.ProcessorVendor == CpuVendorKind.Intel
@@ -449,7 +454,7 @@ internal static class BackendRouter
 	internal static BackendRouteDecision DecideAndLog()
 	{
 		ReloadRulesIfChanged();
-		bool ecMode = GcuEcMode.IsEcMode;
+		bool ecMode = TongfangControlModeService.IsEcMode;
 		RouteAvailability availability = RouteAvailability.None with
 		{
 			GcuReachable = !ecMode,
@@ -478,7 +483,7 @@ internal static class BackendRouter
 		// 同方机没装 GCU：只记日志，不在这里静默切 EC ——
 		// 改由界面弹一次「导入 GCU / 改用 EC」让用户选，选完才落模式（见 GcuStartupChoice）。
 		if (decision.Backend == MechrevoBackendKind.Gcu
-			&& decision.Identity.TongfangFamily
+			&& TongfangControlModeService.IsGcuSupported(decision.Identity)
 			&& !decision.Identity.GcuServiceInstalled
 			&& !GcuWarmup.IsActive)
 		{

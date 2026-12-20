@@ -988,7 +988,7 @@ public static class HardwareControl
 	/// （温度读取失败不触发重建或降级）。</para>
 	/// </summary>
 	private static bool UsesLocalTongfangCpuTemperature(MechrevoHw hw) =>
-		hw.IsTongfangFamily && !hw.IsNucUmiFamily && GcuEcMode.IsEcMode;
+		hw.IsTongfangFamily && !hw.IsNucUmiFamily && TongfangControlModeService.IsEcMode;
 
 	private static void RefreshCpuTempFromLocalSources()
 	{
@@ -1697,23 +1697,23 @@ public static class HardwareControl
 				&& (fanInfoStale || cpuFanRPM <= 0 || gpuFanRPM <= 0 || hw.CpuFanDuty <= 0 || hw.GpuFanDuty <= 0)
 				&& !MROToolkit.Hardware.ReadFailureBackoff.ShouldSkip("acpi-ec-fan"))
 			{
-				if (hw.TryReadGcuEcFanSpeeds(out int gcuCpuFanRpm, out int gcuGpuFanRpm))
+				if (hw.TryReadTongfangEcFanSpeeds(out int gcuCpuFanRpm, out int gcuGpuFanRpm))
 				{
 					MROToolkit.Hardware.ReadFailureBackoff.NoteSuccess("acpi-ec-fan");
 					if (gcuCpuFanRpm > 0) cpuFanRPM = gcuCpuFanRpm;
 					if (gcuGpuFanRpm > 0) gpuFanRPM = gcuGpuFanRpm;
-					hw.ApplyGcuEcFanSpeeds(gcuCpuFanRpm, gcuGpuFanRpm);
+					hw.ApplyTongfangEcFanSpeeds(gcuCpuFanRpm, gcuGpuFanRpm);
 					// EC-only 机型（GCU 离线 ⇒ IsConnected=false）主界面读的是本地快照，
 					// 占空比也要回写，否则宽屏/原版界面都恒显示 0%。
 					cpuFan = hw.CpuFanDuty;
 					gpuFan = hw.GpuFanDuty;
 					// 默认日志级别是「仅错误」⇒ 占空比这条证据必须用错误级、只在 0 与有值之间翻转时落一行。
 					string dutyState = (hw.CpuFanDuty > 0 || hw.GpuFanDuty > 0) ? "有值" : "为 0";
-					if (Logger.TryMarkChanged("gcu-ec-duty-state", dutyState))
+					if (Logger.TryMarkChanged("tongfang-ec-duty-state", dutyState))
 					{
 						Logger.WriteError("[fan] 主界面占空比状态=" + dutyState + " · CPU=" + hw.CpuFanDuty + "%/GPU=" + hw.GpuFanDuty + "%（来源=EC 0x75B/0x75C）");
 					}
-					Logger.WriteLineIfChanged("gcu-ec-fan",
+					Logger.WriteLineIfChanged("tongfang-ec-fan",
 						"[fan] GCU FanInfo 缺失 ⇒ EC 只读兜底：CPU=" + gcuCpuFanRpm + "rpm/" + hw.CpuFanDuty + "% · GPU=" + gcuGpuFanRpm + "rpm/" + hw.GpuFanDuty + "%");
 				}
 				else

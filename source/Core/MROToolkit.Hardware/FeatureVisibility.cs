@@ -23,14 +23,15 @@ public static class FeatureVisibility
 	internal static bool ControlModeCard(MechrevoHw? hw)
 	{
 		MachineIdentity identity = BackendRouter.CurrentIdentity;
-		return AllowsGcuModeSelection(identity)
+		return AllowsControlModeSelection(identity)
 			&& !IsDeclaredAbsent("controlMode")
 			&& (hw?.SupportsControlModeSwitch ?? FeatureGate.ResolveSupportOrLegacy(
 				FeatureId.ControlModeSwitch, null, legacySupport: true));
 	}
 
-	internal static bool AllowsGcuModeSelection(MachineIdentity identity) =>
-		identity.TongfangFamily && !identity.WujieLnlFamily && !identity.Tongfang1020Family && !identity.IsIntelNuc && !identity.IsUmi;
+	/// <summary>是否提供 TongfangEC / TongfangGCU 控制模式选择（与路由策略同源）。</summary>
+	internal static bool AllowsControlModeSelection(MachineIdentity identity) =>
+		TongfangControlModeService.PolicyFor(identity).AllowsSwitch;
 
 	internal static bool ChargeLimitCard => XingyaoPmc2.IsXingyaoPlatform()
 		? !DeclarationRuntime.FeatureBlocked("chargeLimit", "pmc2")
@@ -184,7 +185,7 @@ public static class FeatureVisibility
 			}
 
 			// EC 直连判据的功耗配置：同方 EC 的 PL4 是独立一路，与有没有独显无关。
-			if (GcuEcExperimental.LocalPowerConfig
+			if (TongfangEcControl.LocalPowerConfig
 				&& !hw.UsesBaolongda
 				&& !hw.IsNucUmiFamily
 				&& !hw.SmuCustomApu)

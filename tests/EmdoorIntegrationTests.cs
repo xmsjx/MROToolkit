@@ -17,8 +17,8 @@ public class EmdoorIntegrationTests
         var available = new BackendRouter.RouteAvailability(true, false, false, true);
         Assert.Equal(MechrevoBackendKind.EmdoorEwmi, BackendRouter.Decide(identity, available).Backend);
         Assert.False(identity.TongfangFamily);
-        Assert.False(GcuEcMode.UsesDirectControlByDefault(identity));
-        Assert.False(FeatureVisibility.AllowsGcuModeSelection(identity));
+        Assert.False(TongfangControlModeService.UsesDirectControlByDefault(identity));
+        Assert.False(FeatureVisibility.AllowsControlModeSelection(identity));
         Assert.Single(MechrevoBackendOrder.CandidatesFor(MechrevoBackendKind.EmdoorEwmi));
     }
 

@@ -67,7 +67,7 @@ internal sealed record MachineFacts(
 			return BackendKind.None;
 		}
 		return ResolveActualBackend(hw.IsGcuConnected, hw.UsesBaolongda,
-			hw.NucLocalReady, hw.XingyaoLocalReady, GcuEcMode.IsEcMode, hw.UsesLegacyMifs);
+			hw.NucLocalReady, hw.XingyaoLocalReady, TongfangControlModeService.IsEcMode, hw.UsesLegacyMifs);
 	}
 
 	/// <summary>实际后端优先级：GCU → 宝龙达 → NUC/UMI → 星耀 → EC → 老 MIFS。</summary>

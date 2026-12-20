@@ -55,7 +55,7 @@ internal static class GpuDbControl
 		{
 			return false;
 		}
-		if (!hw.IsGcuConnected && !GcuEcExperimental.Enabled)
+		if (!hw.IsGcuConnected && !TongfangEcControl.Enabled)
 		{
 			return false;
 		}

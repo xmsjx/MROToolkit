@@ -3000,4 +3000,38 @@ Cancel: do not switch</value>
   <data name="FanCurveRestoreDefault_Content" xml:space="preserve">
     <value>Restore default curve</value>
   </data>
+  <data name="ControlModeTongfangGcu" xml:space="preserve">
+    <value>TongfangGCU</value>
+  </data>
+  <data name="ControlModeTongfangEc" xml:space="preserve">
+    <value>TongfangEC</value>
+  </data>
+  <data name="ControlModeHint" xml:space="preserve">
+    <value>TongfangGCU uses the official-compatible GCUBridge/GCUService backend; TongfangEC takes over the local EC.</value>
+  </data>
+  <data name="ControlModeSwitchToEcPrompt" xml:space="preserve">
+    <value>Switching to TongfangEC stops the GCU services. MROToolkit needs to restart and will do so automatically after the switch.
+
+Continue?</value>
+  </data>
+  <data name="ControlModeSwitchToGcuPrompt" xml:space="preserve">
+    <value>Switching to TongfangGCU starts the GCU services. MROToolkit needs to restart and will do so automatically after the switch.
+
+Continue?</value>
+  </data>
+  <data name="ControlModeCurrentFormat" xml:space="preserve">
+    <value>Current: {0}</value>
+  </data>
+  <data name="ControlModeInstallGcuRequired" xml:space="preserve">
+    <value>Install the GCU services to switch to TongfangGCU.</value>
+  </data>
+  <data name="ControlModeImportFinishedHint" xml:space="preserve">
+    <value>Import finished. If it reported success, switch the control mode above to TongfangGCU and restart.</value>
+  </data>
+  <data name="ControlModeRemovedSuggestion" xml:space="preserve">
+    <value>GCU removed. Switching to TongfangEC and restarting is recommended.</value>
+  </data>
+  <data name="ControlModeCustomKeyHint" xml:space="preserve">
+    <value>Custom physical performance-mode key action: remap to a quick switch or cycle custom profiles; applies only in TongfangEC control mode.</value>
+  </data>
 </root>

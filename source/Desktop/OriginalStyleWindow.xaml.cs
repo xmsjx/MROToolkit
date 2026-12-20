@@ -75,9 +75,6 @@ public partial class OriginalStyleWindow : Window
     internal event Action? BackendReady;
     internal BackendProbe? CurrentBackend => _backendProbe;
 
-    /// <summary>是否提供「GCU 模式 / EC 模式」切换：门控在后端求值，界面只读结论。</summary>
-    /// <summary>设置里是否显示「控制模式」卡片：非同方模具（宝龙达等）不显示。</summary>
-    /// <para>GCU 未连接时后端能力位可能给不出结论，这里再按机器事实兜一层，避免卡片整块消失。</para>
     /// <summary>当前设备有没有「显卡模式」三档切换选项（核显/混合/独显）：设置里的「核显模式显示」卡片跟它一起开关。</summary>
     /// <para>没有可切的目标时关联的行显示策略也没有意义，所以整张卡片都不出现。</para>
     internal bool GpuModeSwitchRowAvailable
@@ -116,7 +113,11 @@ public partial class OriginalStyleWindow : Window
     internal bool LogoDeclaredNone => WpfBackend.IsDeclaredAbsent("logoLight");
     internal bool LightbarDeclaredNone => WpfBackend.IsDeclaredAbsent("lightbar");
 
-    internal bool IsTongfangFamilyForSettings => WpfBackend.ShowControlModeCard;
+    /// <summary>设置里是否显示「控制模式」卡片（TongfangEC / TongfangGCU 切换）：门控在后端求值，界面只读结论。</summary>
+    internal bool ShowControlModeCard => WpfBackend.ShowControlModeCard;
+
+    /// <summary>是否属同方大类（含 Intel NUC/UMI）：设置里的纠偏卡片等大类项看这个事实。</summary>
+    internal bool IsTongfangFamilyForSettings => WpfBackend.IsTongfangFamily;
 
     /// <summary>控制模式卡片的判定依据，仅用于诊断日志。</summary>
     internal string ControlModeCardReason => MROToolkit.Desktop.Services.WpfBackend.ControlModeSwitchReason;
@@ -241,7 +242,7 @@ public partial class OriginalStyleWindow : Window
     private async Task<bool> ApplyEcLocalModeAsync(int mode)
     {
         await MROToolkit.Mode.PerfModeService.RestoreSystemsForEcLocalSwitchAsync(mode);
-        bool applied = MROToolkit.Desktop.Services.WpfBackend.GcuTryApplyMode(mode, out string detail);
+        bool applied = MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryApplyMode(mode, out string detail);
         _ecLocalModeDetail = detail ?? "";
         return applied;
     }
@@ -317,7 +318,7 @@ public partial class OriginalStyleWindow : Window
     private BackendRoute _backendRoute = BackendRoute.None;
 
     /// <summary>EC 模式已开启（不代表路由已经落到 EC）。</summary>
-    private bool IsEcModeActive => MROToolkit.Desktop.Services.WpfBackend.GcuActive;
+    private bool IsEcModeActive => MROToolkit.Desktop.Services.WpfBackend.TongfangEcActive;
 
     /// <summary>当前是否处于 EC-only 本地路由（EC 模式已接管且路由落在 EC）。</summary>
     private bool IsEcLocalRoute =>
@@ -827,7 +828,7 @@ public partial class OriginalStyleWindow : Window
         if (UiQaShowAll.Enabled) return true;
         if (MROToolkit.Desktop.Services.WpfBackend.MachineIsEmdoorEwmi) return true;
         if (MROToolkit.Desktop.Services.WpfBackend.MachineIsWujie16Pro) return true;
-        if (MROToolkit.Desktop.Services.WpfBackend.GcuActive
+        if (MROToolkit.Desktop.Services.WpfBackend.TongfangEcActive
             && hw != null
             && !MROToolkit.Desktop.Services.WpfBackend.MachineIsWujieSmuApu
             && !MROToolkit.Desktop.Services.WpfBackend.MachineIsSmuCustomApu
@@ -844,7 +845,7 @@ public partial class OriginalStyleWindow : Window
         {
             return true;
         }
-        // 星耀 PTL 的三档由 WMAA 提供；GCU WJXY 的 TurboModeSupport=0 不能拿来做 UI 判据。
+        // 星耀 PTL 的三档由 WMAA 提供；GCU 的 TurboModeSupport=0 不能拿来做 UI 判据。
         if (XingyaoPerfApplicable()) return true;
         if (caps == null) return true;
         if (!MROToolkit.Desktop.Services.WpfBackend.SupportsFeatureWithCapability("PerformanceProfile", "ProfileAvailable")) return true;
@@ -861,7 +862,7 @@ public partial class OriginalStyleWindow : Window
     {
         try
         {
-            if (!MROToolkit.Desktop.Services.WpfBackend.GcuTryReadVisualMode(out _))
+            if (!MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryReadVisualMode(out _))
             {
                 return false;
             }
@@ -4097,7 +4098,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
 
     private async Task<bool> SetLogoEffectServiceAsync(string effect)
     {
-		// EC 模式：直接走本地通道（MQTT 只在 GCU 模式用）。
+		// EC 模式：直接走本地通道（MQTT 只在 TongfangGCU用）。
 		if (WpfBackend.EcModeActive)
 		{
 			return await TryApplyLocalLightAsync("HidLightbar_Logo/Ctrl", effect, true);
@@ -4111,7 +4112,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
 
     private async Task<bool> SetHingeEffectServiceAsync(string effect)
     {
-		// EC 模式：直接走本地通道（MQTT 只在 GCU 模式用）。
+		// EC 模式：直接走本地通道（MQTT 只在 TongfangGCU用）。
 		if (WpfBackend.EcModeActive)
 		{
 			return await TryApplyLocalLightAsync("HidLightbar_Hinge/Ctrl", effect, true);
@@ -4143,7 +4144,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
 
     private async Task<bool> SetLightPowerServiceAsync(string topic, bool on)
     {
-		// EC 模式：灯光只走本地通道（MQTT 只在 GCU 模式用），不先发一条注定失败的报文。
+		// EC 模式：灯光只走本地通道（MQTT 只在 TongfangGCU用），不先发一条注定失败的报文。
 		if (WpfBackend.EcModeActive)
 		{
 			string savedEffect = "Single";
@@ -4647,7 +4648,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             {
                 int previousMode = _backendProbe is { } modeProbe ? ResolveDisplayMode(modeProbe) : VisualModeForId(MROToolkit.Mode.ModeSettings.ActiveModeId);
                 bool applied = MROToolkit.Desktop.Services.WpfBackend.NucApplyMode(mode, out string detail);
-                if (mode != NucExtremeVisualMode
+                if (mode != NucExtremeVisualMode && mode != 3
                     && applied && MROToolkit.Desktop.Services.WpfBackend.NucReadMode(out int reportedMode))
                 {
                     if (reportedMode != mode)
@@ -4655,6 +4656,15 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                         Logger.WriteLine("[nuc-mode] 回读模式=" + reportedMode + " 与请求=" + mode + " 不一致，按回读为准");
                         mode = reportedMode;
                         _pendingMode = reportedMode;
+                    }
+                }
+                if (mode != 3 && applied && _backendProbe?.Hw is { } nucHw
+                    && MROToolkit.Desktop.Services.WpfBackend.NucReadMode(out int nucVisual))
+                {
+                    int nucOperating = MROToolkit.Desktop.Services.WpfBackend.NucOperatingModeForVisual(nucVisual);
+                    if (nucOperating >= 0)
+                    {
+                        nucHw.NoteEcOperatingMode(nucOperating);
                     }
                 }
                 if (previousMode == 3 && mode != 3)
@@ -4676,7 +4686,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 if (smuLocalCustomMode)
                 {
                     // 当前设备没有独立的 EC 自定义档：不写 mode/trigger/自定义门控，只按本地参数生效。
-                    Logger.WriteError("[gcu-ec] 自定义档：本机无固件自定义档 ⇒ 跳过 EC 门控/档位写入（只按本地参数生效）");
+                    Logger.WriteError("[tongfang-ec] 自定义档：本机无固件自定义档 ⇒ 跳过 EC 门控/档位写入（只按本地参数生效）");
                     result = MROToolkit.Desktop.Services.WpfBackend.ModeResultOk;
                 }
                 else if (EcLocalControl
@@ -4687,7 +4697,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 {
                     // GCU 内置档由固件表接管：不要套用 NUC/UMI 那套默认功耗表，
                     // 那套会写 1963 低 4 位风扇模式，把 GCU 的模式字节写坏。
-                    Logger.WriteError("[gcu-ec] EC 通道接管模式 " + mode + "：" + _ecLocalModeDetail);
+                    Logger.WriteError("[tongfang-ec] EC 通道接管模式 " + mode + "：" + _ecLocalModeDetail);
                     result = MROToolkit.Desktop.Services.WpfBackend.ModeResultOk;
                 }
                 else
@@ -4824,6 +4834,11 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         {
             return -1;
         }
+        // NUC/UMI 的内置档与同方不同（没有静音狂暴），档位 ID 换算必须走 NUC 自己的表。
+        if (IsNucLike())
+        {
+            return MROToolkit.Desktop.Services.WpfBackend.NucVisualForModeId(id);
+        }
         if (id.StartsWith("custom", StringComparison.OrdinalIgnoreCase))
         {
             return 3;
@@ -4849,6 +4864,11 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
     {
         try
         {
+            // NUC/UMI 的自定义档有独立门控位，退出自定义统一由 SyncNucExternalMode 跟随回读处理。
+            if (IsNucLike())
+            {
+                return;
+            }
             string? displayed = MROToolkit.Mode.PerfModeService.Instance?.DisplayedModeId;
             if (displayed == null || !displayed.StartsWith("custom", StringComparison.OrdinalIgnoreCase))
             {
@@ -5472,45 +5492,42 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             bool firstObservation = _lastNucEcMode == -2;
             bool ecChanged = _lastNucEcMode != ecMode;
             _lastNucEcMode = ecMode;
-            // 首次只记基线；但启动时 EC 已是某档，也要把 Windows 电源模式跟上。
+            if (ecMode != 1)
+            {
+                // 极致狂暴与普通狂暴在 EC 上同值，回读离开狂暴就说明已退出极致狂暴。
+                WpfBackend.NucClearExtremeMarker();
+            }
+            // 自定义档（3）的档位记忆由自定义下发链维护，这里只同步三个内置档。
+            string? id = WpfBackend.NucModeIdForVisual(ecMode);
+            int operatingMode = WpfBackend.NucOperatingModeForVisual(ecMode);
+            if (operatingMode >= 0)
+            {
+                // EC 回读是当前设备真值：同步回填控制台档位号，别让它停在开机时的旧值。
+                _backendProbe?.Hw?.NoteEcOperatingMode(operatingMode);
+            }
+            // 首次只记基线；但启动时 EC 已是某内置档，也要把 Windows 电源模式跟上。
             if (firstObservation)
             {
-                int initialUiMode = ecMode == 1 ? 1 : (ecMode == 2 ? 2 : 0);
-                MROToolkit.Mode.PerfModeService.Instance?.ApplyWindowsPowerOverlayForUiMode(initialUiMode, false);
+                if (id != null)
+                {
+                    MROToolkit.Mode.PerfModeService.Instance?.ApplyWindowsPowerOverlayForUiMode(ecMode, false);
+                }
                 return;
             }
-            if (!ecChanged)
-            {
-                return;
-            }
-            string id = ecMode switch
-            {
-                1 => MROToolkit.Mode.PerfModeDefinition.BuiltInId(MROToolkit.Mode.PerfModeKind.Turbo),
-                2 => MROToolkit.Mode.PerfModeDefinition.BuiltInId(MROToolkit.Mode.PerfModeKind.Silent),
-                0 => MROToolkit.Mode.PerfModeDefinition.BuiltInId(MROToolkit.Mode.PerfModeKind.Balanced),
-                _ => ""
-            };
-            if (id.Length == 0)
-            {
-                return;
-            }
-            // SMU 机型（无界/星耀 APU）没有独立固件档位：当前档由当前设备配置决定，
-            //  不能因为固件回读是平衡/狂暴就把界面上的自定义弹回内置档。
-            if (MROToolkit.Desktop.Services.WpfBackend.MachineIsSmuCustomApu)
+            if (!ecChanged || id == null)
             {
                 return;
             }
             string? active = MROToolkit.Mode.ModeSettings.ActiveModeId;
             bool customActive = active?.StartsWith("custom", StringComparison.OrdinalIgnoreCase) == true;
             bool builtInMismatch = !customActive && !string.Equals(active, id, StringComparison.Ordinal);
-            if (customActive || builtInMismatch)
+            if (!customActive && !builtInMismatch)
             {
-                Logger.WriteLine("[nuc-mode] 外部按键/EC 模式=" + ecMode + " ⇒ 同步活动档 " + active + " -> " + id);
-                MROToolkit.Mode.PerfModeService.Instance?.NotifyExternalSwitch(id);
-                MROToolkit.Mode.PerfModeService.Instance?.ApplyWindowsPowerOverlayForActiveMode();
-                int uiMode = ecMode == 1 ? 1 : (ecMode == 2 ? 2 : 0);
-                MROToolkit.Mode.PerfModeService.Instance?.ApplyWindowsPowerOverlayForUiMode(uiMode, false);
+                return;
             }
+            Logger.WriteLine("[nuc-mode] 外部按键/EC 模式=" + ecMode + " ⇒ 同步活动档 " + active + " -> " + id);
+            MROToolkit.Mode.PerfModeService.Instance?.NotifyExternalSwitch(id);
+            MROToolkit.Mode.PerfModeService.Instance?.ApplyWindowsPowerOverlayForActiveMode();
         }
         catch (Exception ex)
         {
@@ -5523,6 +5540,13 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
     {
         try
         {
+            // NUC/UMI 的自定义档有自己的回读与外部按键同步（SyncNucExternalMode），
+            // 通用 EC 回读会把 0x7AB 的低位当成内置档，导致刚应用的自定义被改回平衡。
+            if (MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily)
+            {
+                _lastEcOnlyVisual = -1;
+                return;
+            }
             // EC-only 路由同样要跟随外部改档：之前把 IsEcLocalRoute 排除掉，固件自己切档时界面不会动。
             if (!IsEcModeActive || MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected)
             {
@@ -5530,7 +5554,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 return;
             }
             // 本程序刚写过 EC 的 3 秒内不回读判定，避免自己切换过程中的中间态被当成外部改档。
-            if (MROToolkit.Desktop.Services.WpfBackend.GcuSelfWroteRecently(3000))
+            if (MROToolkit.Desktop.Services.WpfBackend.TongfangEcSelfWroteRecently(3000))
             {
                 return;
             }
@@ -5640,6 +5664,12 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         {
             return visualMode;
         }
+        // NUC/UMI 的自定义档由 0x7AB bit4 门控直接表达，不存在同方那种退出自定义后
+        // 门控被固件重新锁存的问题；按记忆改显示反而会把真实的自定义档盖成内置档。
+        if (IsNucLike())
+        {
+            return visualMode;
+        }
         // 只在 EC 直连时兜底：GCU 在线时档位归 GCU 管，回读是什么就显示什么。
         if (!WpfBackend.EcModeActive
             || MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected)
@@ -5678,13 +5708,39 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 ?? MROToolkit.Mode.ModeSettings.ActiveModeId);
         }
 
+        // NUC/UMI：内置档只认 NucPerformanceMode 的解码（0x7AB 低 4 位档位 + bit4 自定义门控），
+        // 不走同方的 clamp/模式字节表，也不套同方自定义门控残留的显示兜底。
+        if (IsNucLike())
+        {
+            string? nucDisplayedId = MROToolkit.Mode.PerfModeService.Instance?.DisplayedModeId
+                ?? MROToolkit.Mode.ModeSettings.ActiveModeId;
+            bool nucCustomDisplayed = nucDisplayedId?.StartsWith("custom", StringComparison.OrdinalIgnoreCase) == true;
+            if (MROToolkit.Desktop.Services.WpfBackend.NucReadMode(out int nucVisual))
+            {
+                if (nucVisual != 1)
+                {
+                    // 回读已离开狂暴档：极致狂暴标记失效。
+                    MROToolkit.Desktop.Services.WpfBackend.NucClearExtremeMarker();
+                }
+                // 极致狂暴与狂暴在 EC 上同值，只能靠本地标记区分；自定义编辑态优先显示自定义。
+                if (nucVisual == 1 && !nucCustomDisplayed
+                    && MROToolkit.Desktop.Services.WpfBackend.NucExtremeActive)
+                {
+                    return NucExtremeVisualMode;
+                }
+                return nucVisual;
+            }
+            // 读不到时按 NUC 自己的档位表回退软件记忆（自定义档按 3 显示）。
+            return VisualModeForId(nucDisplayedId);
+        }
+
         // EC 通道且 GCU 已让出控制权时，直接读 EC，不依赖 GCU 状态包。
         // 这里判断 EC 模式，不是 EC 本地路由：GCU 未连接时优先读 EC。
         // SMU 机型（自定义档不落固件）不能走 EC 回读：GCU 掉线转 EC-only 时会把自定义档亮成内置档。
-        if (MROToolkit.Desktop.Services.WpfBackend.GcuActive
+        if (MROToolkit.Desktop.Services.WpfBackend.TongfangEcActive
             && !MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected
             && !MROToolkit.Desktop.Services.WpfBackend.MachineIsSmuCustomApu
-            && MROToolkit.Desktop.Services.WpfBackend.GcuTryReadVisualMode(out int experimentalEcMode))
+            && MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryReadVisualMode(out int experimentalEcMode))
         {
             // 固件在退出自定义后会把自定义门控重新锁存，回读常停在 0x41：
             // 记忆里是内置档时按记忆显示，别让高亮自己跳到自定义。
@@ -5717,16 +5773,6 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         {
             return 3;
         }
-        // 极致狂暴没有独立 EC 字节（Benchmark 与性能风扇同为 1），只能靠本进程标志；
-        // 自定义编辑态优先显示自定义，避免打开自定义时误亮极致狂暴。
-        if (!customDisplayed
-            && IsNucLike()
-            && MROToolkit.Desktop.Services.WpfBackend.NucExtremeActive
-            && MROToolkit.Desktop.Services.WpfBackend.NucReadMode(out int extremeEc)
-            && extremeEc == 1)
-        {
-            return NucExtremeVisualMode;
-        }
         if (customDisplayed)
         {
             // 自定义档不落在固件里的后端：当前设备配置（ModeSettings.ActiveModeId）才是权威，
@@ -5757,34 +5803,6 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 int remembered = VisualModeForId(MROToolkit.Mode.PerfModeService.Instance?.ActiveModeId
                     ?? MROToolkit.Mode.ModeSettings.ActiveModeId);
                 return remembered == 2 ? 0 : remembered;
-            }
-        }
-        if (IsNucLike())
-        {
-            // 等同于 CurrentProfile 事件：直接读 EC 1963 的模式字节。
-            if (MROToolkit.Desktop.Services.WpfBackend.NucReadMode(out int ecMode))
-            {
-                if (ecMode != 1)
-                {
-                    // 外部/Fn 键切到其它档：极致狂暴标志失效。
-                    MROToolkit.Desktop.Services.WpfBackend.NucClearExtremeMarker();
-                }
-                if (ecMode == 1 && MROToolkit.Desktop.Services.WpfBackend.NucExtremeActive)
-                {
-                    return NucExtremeVisualMode;
-                }
-                return ecMode;
-            }
-            // 读不到时退回本地 ActiveModeId。
-            string? localId = MROToolkit.Mode.ModeSettings.ActiveModeId;
-            if (string.IsNullOrWhiteSpace(localId))
-            {
-                localId = MROToolkit.Mode.PerfModeService.Instance?.DisplayedModeId;
-            }
-            int local = VisualModeForId(localId);
-            if (local >= 0)
-            {
-                return local;
             }
         }
         int mode = observedMode ?? probe.CurrentMode;
@@ -5835,7 +5853,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             }
             // 选择 EC：切到本地后端并记住选择（设置里可再切回 GCU）。
             WpfBackend.EnterEcModeWhenGcuMissing("用户选择改用 EC 直控");
-            Logger.WriteLine("[gcu-svc] 询问结果：用户选择改用 EC 直控（gcu_ec_direct=1）");
+            Logger.WriteLine("[gcu-svc] 询问结果：用户选择改用 TongfangEC（tongfang_control_mode=TongfangEC）");
         }
         catch (Exception ex)
         {
@@ -5928,9 +5946,10 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 return;
             }
 
-            if (EcLocalControl)
+            // NUC/UMI 自定义档不落 EC，走通用 EC 循环会反复得到 1 → 3，改由下面的 NUC 循环处理。
+            if (!nuc && EcLocalControl)
             {
-                int before = MROToolkit.Desktop.Services.WpfBackend.GcuTryReadVisualMode(out int ecMode) ? ecMode : ResolveDisplayMode(probe);
+                int before = MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryReadVisualMode(out int ecMode) ? ecMode : ResolveDisplayMode(probe);
                 // 先给固件/其它控制台一点时间落地：真的已经切了档就只跟随，避免同一次按键被切两档。
                 await Task.Delay(400);
                 probe = _backendProbe;
@@ -5938,11 +5957,11 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 {
                     return;
                 }
-                int already = MROToolkit.Desktop.Services.WpfBackend.GcuTryReadVisualMode(out int fwMode) ? fwMode : ResolveDisplayMode(probe);
+                int already = MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryReadVisualMode(out int fwMode) ? fwMode : ResolveDisplayMode(probe);
                 if (already >= 0 && before >= 0 && already != before)
                 {
                     Logger.WriteError("[perfkey] 档位已被外部切好 " + before + " -> " + already + " ⇒ 只同步界面");
-                    SyncEcOnlyExternalMode(MROToolkit.Desktop.Services.WpfBackend.GcuTryReadVisualMode(out int sampledEc) ? sampledEc : null);
+                    SyncEcOnlyExternalMode(MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryReadVisualMode(out int sampledEc) ? sampledEc : null);
                     OsdService.Show(string.Empty, WpfStrings.OsdPerformance, ModeOsdName(already));
                     RefreshFromBackend();
                     _wideWindow?.RefreshFromOwner();
@@ -5967,11 +5986,14 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 {
                     before = ecBefore;
                 }
-                // NUC 顺序：Performance -> BatterySaver -> Balanced -> Performance
+                // NUC 顺序：静音 -> 平衡 -> 狂暴 -> 极致狂暴 -> 自定义 -> 静音
                 int next = before switch
                 {
-                    1 => 2,
                     2 => 0,
+                    0 => 1,
+                    1 => NucExtremeVisualMode,
+                    NucExtremeVisualMode => 3,
+                    3 => 2,
                     _ => 1
                 };
                 await Task.Delay(400);
@@ -5997,6 +6019,12 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 }
                 // 情况 B：按键只发出 ACPI 事件、EC 模式没变 ⇒ LM 主动切一档。
                 Logger.WriteLine("[perfkey] 按键后 EC 模式未变（before=" + before + " next=" + next + "）⇒ 主动切档");
+                if (next == 3)
+                {
+                    await ActivateCustomModeAsync();
+                    OsdService.Show(string.Empty, WpfStrings.OsdPerformance, ModeOsdName(3));
+                    return;
+                }
                 await SwitchModeAsync(next);
                 return;
             }
@@ -6029,12 +6057,12 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             {
                 WpfBackend.MarkBoot("路由声明");
             // EC-only 不经过后端探测；这里只读记录一次路由声明，供诊断包解释当前机型。
-                Logger.WriteError("[gcu-ec] 路由声明（EC-only 只读）："
+                Logger.WriteError("[tongfang-ec] 路由声明（EC-only 只读）："
                     + MROToolkit.Desktop.Services.WpfBackend.EcRouteDeclaration());
             }
             catch (Exception ex)
             {
-                Logger.WriteLine("[gcu-ec] 路由声明读取失败（已忽略）：" + ex.Message);
+                Logger.WriteLine("[tongfang-ec] 路由声明读取失败（已忽略）：" + ex.Message);
             }
             _ = System.Threading.Tasks.Task.Run(() => _services?.Lighting.RefreshLocalLightEvidence());
             var offlineHw = MROToolkit.Desktop.Services.WpfBackend.CreateOfflineHw();
@@ -6061,7 +6089,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             if (!ecChannelReady)
             {
                 // 驱动缺失时 EC-only 只是"界面先起来"，读写全在失败兜底；如实标未就绪并说明下一步。
-                Logger.WriteError("[gcu-ec] 注意：ACPIDriver 设备打不开 ⇒ EC-only 模式下 EC 读写会全部失败；"
+                Logger.WriteError("[tongfang-ec] 注意：ACPIDriver 设备打不开 ⇒ EC-only 模式下 EC 读写会全部失败；"
                     + "安装目录已带驱动，见 [acpi-drv] 日志。");
             }
             ApplySensorDemandState(HasSensorDisplayDemand());
@@ -6093,18 +6121,18 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             _ = RestoreGpuOverclockOnStartupAsync();
             _backendRetryTimer.Stop();
             _backendTimer.Start();
-            Logger.WriteError("[gcu-ec] GCU 不可用 ⇒ 启动 EC-only 首页"
+            Logger.WriteError("[tongfang-ec] GCU 不可用 ⇒ 启动 EC-only 首页"
                 + "（来源=" + MROToolkit.Desktop.Services.WpfBackend.EcModeReason + "）");
-            try { Logger.WriteLine("[hotkey] EC-only 启动 ⇒ AP 位调用结果=" + MROToolkit.Desktop.Services.WpfBackend.GcuTryEnableHotkeyNotify()); } catch { }
+            try { Logger.WriteLine("[hotkey] EC-only 启动 ⇒ AP 位调用结果=" + MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryEnableHotkeyNotify()); } catch { }
             if (MROToolkit.Desktop.Services.WpfBackend.GcuServiceProcessRunning())
             {
-                Logger.WriteError("[gcu-ec] 注意：GCU 服务进程仍在运行（GCUService/GCUBridge）⇒ 性能键/EC 寄存器可能与本程序抢；建议启用隔离");
+                Logger.WriteError("[tongfang-ec] 注意：GCU 服务进程仍在运行（GCUService/GCUBridge）⇒ 性能键/EC 寄存器可能与本程序抢；建议启用隔离");
             }
             return true;
         }
         catch (Exception ex)
         {
-            Logger.WriteError("[gcu-ec] EC-only 首页启动失败：" + ex.GetType().Name + " " + ex.Message);
+            Logger.WriteError("[tongfang-ec] EC-only 首页启动失败：" + ex.GetType().Name + " " + ex.Message);
             return false;
         }
     }
@@ -6212,7 +6240,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 Logger.WriteError("[acpi-igpu] 开机保底拉回：" + gpuRescueDetail);
             }
             await RestoreGpuOverclockOnStartupAsync().ConfigureAwait(true);
-            MROToolkit.Desktop.Services.WpfBackend.GcuLogCurrentState("启动");
+            MROToolkit.Desktop.Services.WpfBackend.TongfangEcLogCurrentState("启动");
         }
         catch
         {
@@ -6249,7 +6277,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
 
     /// <summary>
     /// 离电档位收口条件：设置里「允许离电使用狂暴/自定义模式」关闭 + EC 直连 + 当前吃电池。
-    /// <para> 与 GCU 支持无关 —— 要求「GCU 没置灰也置灰」；但 GCU 模式本身不参与离电切档。</para>
+    /// <para> 与 GCU 支持无关 —— 要求「GCU 没置灰也置灰」；但 TongfangGCU本身不参与离电切档。</para>
     /// </summary>
     private bool PerfBatteryLockActive
     {
@@ -6308,7 +6336,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
 
     /// <summary>
     /// 离电档位收口：设置禁止离电用狂暴/自定义时，电池下不允许停在狂暴/自定义，一律切静音。
-    /// <para> GCU 模式不干预（那边有自己的档位来源），只在 EC 直连时收口；切档不写「电源来源档位记忆」，
+    /// <para> TongfangGCU不干预（那边有自己的档位来源），只在 EC 直连时收口；切档不写「电源来源档位记忆」，
     /// 插电后仍能按记忆回到狂暴/自定义。</para>
     /// </summary>
     private async Task EnforceEcBatteryModeLockAsync(string reason)
@@ -6321,10 +6349,10 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             }
             if (MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected)
             {
-                Logger.WriteLine("[perf-battery] GCU 模式 ⇒ 不干预离电切档（" + reason + "）");
+                Logger.WriteLine("[perf-battery] TongfangGCU ⇒ 不干预离电切档（" + reason + "）");
                 return;
             }
-            int current = MROToolkit.Desktop.Services.WpfBackend.GcuTryReadVisualMode(out int visual) ? visual : -1;
+            int current = MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryReadVisualMode(out int visual) ? visual : -1;
             if (current != 1 && current != 3)
             {
                 return;
@@ -6927,13 +6955,13 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             return;
         }
         int mode = int.Parse(text);
-        bool gcuEcGpuExperiment = IsEcLocalRoute
+        bool tongfangEcGpuExperiment = IsEcLocalRoute
             && _backendProbe.Hw != null
             && !MROToolkit.Desktop.Services.WpfBackend.MachineIsBaolongda
             && !MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily;
         bool localColdGpu = !MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected
             && MROToolkit.Desktop.Services.WpfBackend.UefiMuxVariablePresent;
-        if (!gcuEcGpuExperiment && !localColdGpu
+        if (!tongfangEcGpuExperiment && !localColdGpu
             && !(_services?.Gpu.CanSwitch(mode) ?? _backendProbe.CanSwitchGpuMode(mode)))
         {
             StatusText.Text = WpfStrings.OriginalStyleWindow_xaml_Text_37;
@@ -6950,7 +6978,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             RefreshFromBackend();
             return;
         }
-        if (MROToolkit.Desktop.Services.WpfBackend.MachineIsUmi || gcuEcGpuExperiment || localColdGpu)
+        if (MROToolkit.Desktop.Services.WpfBackend.MachineIsUmi || tongfangEcGpuExperiment || localColdGpu)
         {
             await SwitchUmiGpuColdAsync(mode, button);
             return;
@@ -8212,7 +8240,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             bool sampleExternalMode = !_modeSwitchInFlight && _pendingMode < 0;
             bool sampleNucMode = sampleExternalMode && IsNucLike();
             bool sampleEcMode = sampleExternalMode && IsEcModeActive && !link.GcuConnected
-                && WpfBackend.SyncEcModeVisual && !WpfBackend.GcuSelfWroteRecently(3000);
+                && WpfBackend.SyncEcModeVisual && !WpfBackend.TongfangEcSelfWroteRecently(3000);
             bool sampleEcDisplayMode = route == BackendRoute.Ec && WpfBackend.SyncEcModeVisual;
             string[] tiles = QuickTileGrid.Children.OfType<ToggleButton>().Select(tile => tile.Tag).OfType<string>().ToArray();
             string[] moreKeys = MoreGroupsPanel == null ? Array.Empty<string>()
@@ -8291,12 +8319,15 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             using (UiTrace.Phase("mini-ec-switch")) { probe.SyncEcExperimentalQuickSwitches(); }
         }
         using (UiTrace.Phase("mini-camera")) { probe.SyncCameraQuickState(); }
-        int? ecExternalMode = sampleEcMode && WpfBackend.GcuTryReadVisualMode(out int ecVisual) ? ecVisual : null;
+        int? ecExternalMode = sampleEcMode && WpfBackend.TongfangEcTryReadVisualMode(out int ecVisual) ? ecVisual : null;
         int? nucExternalMode = sampleNucMode && WpfBackend.NucReadMode(out int nucMode) ? nucMode : null;
         int rawMode = ResolveDisplayModeRaw(probe, ip3Mode);
+        // NUC/UMI 的显示档由 ResolveDisplayModeRaw 统一解出（含极致狂暴标记），
+        // 不能再用原始 EC 视觉档覆盖它。
         int? ecDisplayMode = sampleEcDisplayMode
+            && !IsNucLike()
             && !(activeMode?.StartsWith("custom", StringComparison.OrdinalIgnoreCase) == true && LocalOnlyCustomMachine)
-            && WpfBackend.GcuTryReadVisualMode(out int ecDisplay) ? ecDisplay : null;
+            && WpfBackend.TongfangEcTryReadVisualMode(out int ecDisplay) ? ecDisplay : null;
         int currentGpu = probe.CurrentGpuMode;
         int pendingGpu = probe.PendingGpuTarget;
         bool pendingGpuRestart = probe.HasPendingGpuRestart && pendingGpu >= 0;
@@ -8874,9 +8905,9 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
     {
         try
         {
-            // 只有 GCU 控制模式才允许从状态按钮导入 GCU 包；
-            // EC 模式下已是本地后端，再导入 GCU 会重新拉起服务、破坏当前路由。
-            if (WpfBackend.IsTongfangFamily && !WpfBackend.EcModeActive && GcuPackageImport.ShouldOffer())
+            // 只有 TongfangGCU 控制模式才允许从状态按钮导入 GCU 包；
+            // TongfangEC 下已是本地后端，再导入 GCU 会重新拉起服务、破坏当前路由。
+            if (WpfBackend.SupportsGcuControlMode && !WpfBackend.EcModeActive && GcuPackageImport.ShouldOffer())
             {
                 using GcuOwnerWindow owner = new(this);
                 // 用户点的就是导入入口，不再重复问「是否导入」。
@@ -9073,10 +9104,10 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             return;
         }
         _connectAttempting = true;
-        // 显式选择 EC 时才跳过 GCU 连接，直接启动 EC-only。
-        if (!WpfBackend.UiAuditMode && WpfBackend.IsTongfangFamily && IsEcModeActive
-            && MROToolkit.Desktop.Services.WpfBackend.GcuDirectMode
-            && TryStartExperimentalOfflineBackend("直接 EC 模式"))
+        // 显式选择 TongfangEC 时才跳过 GCU 连接，直接启动 EC-only。
+        if (!WpfBackend.UiAuditMode && WpfBackend.SupportsGcuControlMode && IsEcModeActive
+            && MROToolkit.Desktop.Services.WpfBackend.TongfangEcDirectMode
+            && TryStartExperimentalOfflineBackend("直接 TongfangEC 模式"))
         {
             _connectAttempting = false;
             return;
@@ -9106,7 +9137,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             }
             return;
         }
-        bool tongfangGcuCandidate = WpfBackend.IsTongfangFamily && !WpfBackend.IsTongfang1020Family;
+        bool tongfangGcuCandidate = WpfBackend.SupportsGcuControlMode;
         SetBackendStatus(tongfangGcuCandidate ? WpfStrings.BackendGcuConnecting : WpfStrings.BackendNonGcuNotReady, "#F59E0B",
             tongfangGcuCandidate ? WpfStrings.BackendGcuConnectingTip : WpfStrings.L("正在连接机型对应后端", "Connecting to the backend selected for this machine"));
         BackendLine.Text = tongfangGcuCandidate ? WpfStrings.OriginalStyleWindow_xaml_Text_50 : "";
@@ -9153,7 +9184,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                     if (answer == System.Windows.Forms.DialogResult.Yes)
                     {
                         WpfBackend.EnterEcModeWhenGcuMissing("用户在连接失败提示里选择改用 EC 直控");
-                        Logger.WriteLine("[gcu-svc] 连接失败提示：用户选择改用 EC 直控（gcu_ec_direct=1）");
+                        Logger.WriteLine("[gcu-svc] 连接失败提示：用户选择改用 TongfangEC（tongfang_control_mode=TongfangEC）");
                         if (TryStartExperimentalOfflineBackend(reason))
                         {
                             return;
@@ -9161,15 +9192,15 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                     }
                     else
                     {
-                        WpfBackend.SuppressGcuConnectRetry("用户选择保持 GCU 模式");
+                        WpfBackend.SuppressGcuConnectRetry("用户选择保持 TongfangGCU");
                         _backendRetryTimer.Stop();
-                        Logger.WriteLine("[gcu-svc] 连接失败提示：保持 GCU 模式，本次运行不再重试连接");
+                        Logger.WriteLine("[gcu-svc] 连接失败提示：保持 TongfangGCU，本次运行不再重试连接");
                         return;
                     }
                 }
                 if (_gcuConnectFailures >= 5
                     && (MROToolkit.Desktop.Services.WpfBackend.EcModeActive
-                        || MROToolkit.Desktop.Services.WpfBackend.IsTongfangFamily)
+                        || MROToolkit.Desktop.Services.WpfBackend.SupportsGcuControlMode)
                     && TryStartExperimentalOfflineBackend(reason))
                 {
                     return;
@@ -12073,7 +12104,7 @@ return;
             }
             catch (Exception ex)
             {
-                Logger.WriteError("[gcu-ec-kbd] 打开键盘灯编辑器失败：" + ex.Message);
+                Logger.WriteError("[tongfang-ec-kbd] 打开键盘灯编辑器失败：" + ex.Message);
             }
             SyncEcKeyboardSwitch();
             return;
@@ -12221,7 +12252,7 @@ return;
     private const int GcuIdleTimerPushLimit = 3;
 
     /// <summary>
-    /// GCU 模式下的自动关灯档位对齐：固件重启后它自己的计时器可能和界面对不上，
+    /// TongfangGCU下的自动关灯档位对齐：固件重启后它自己的计时器可能和界面对不上，
     /// 这里比对读回来的值，不一致就补发一次（限频 10 秒，每次运行最多补发 3 次）。
     /// </summary>
     private void ReconcileGcuLightIdleTimer(int timeoutSeconds)

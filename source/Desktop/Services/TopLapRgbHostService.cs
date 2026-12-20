@@ -118,7 +118,7 @@ internal static class TopLapRgbHostService
                 {
                     if (generation == _lifecycleGeneration)
                     {
-                        StatusMessage = "未找到 layouts/tongfang-ansi-101.json";
+                        StatusMessage = "未找到 TopLapRgb/layouts/tongfang-ansi-101.json";
                         _initializing = false;
                     }
                 }
@@ -819,6 +819,10 @@ internal static class TopLapRgbHostService
         if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) name += ".json";
         try
         {
+            // 安装布局：布局文件跟 TopLapRgb 程序集一起放在 TopLapRgb\layouts。
+            string bundled = Path.Combine(AppContext.BaseDirectory, TopLapRgbAssemblyProbe.FolderName, "layouts", name);
+            if (File.Exists(bundled)) return KeyboardLayout.LoadFile(bundled);
+            // 开发构建与旧版布局：布局在程序目录或上级目录的 layouts 下。
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (dir != null)
             {

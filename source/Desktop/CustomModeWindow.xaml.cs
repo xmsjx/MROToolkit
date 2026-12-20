@@ -313,18 +313,28 @@ public partial class CustomModeWindow : Window
         ApplyButton.IsEnabled = true;
         _modes.Clear();
         bool emdoorTwoMode = WpfBackend.MachineIsEmdoorEwmi;
+        bool nucBuiltInFamily = WpfBackend.MachineIsNucUmiFamily;
+        bool filterBuiltIns = emdoorTwoMode || nucBuiltInFamily;
         _modes.AddRange(MROToolkit.Mode.ModeSettings.Modes.Where(mode =>
             (!EditingSharedProfile || mode.IsCustom || mode.Id == _sharedBuiltInId)
-            && (mode.IsCustom || !emdoorTwoMode || Services.PerfModeCapabilities.IsOffered(mode, WpfBackend.HwOrProgram))));
+            && (mode.IsCustom || !filterBuiltIns || Services.PerfModeCapabilities.IsOffered(mode, WpfBackend.HwOrProgram))));
         string? target = selectedId
             ?? MROToolkit.AppConfig.GetString("customwin_last_mode")
             ?? MROToolkit.Mode.PerfModeService.Instance?.DisplayedModeId
             ?? MROToolkit.Mode.ModeSettings.ActiveModeId;
+        bool silentTurboTarget = string.Equals(target,
+            MROToolkit.Mode.PerfModeDefinition.BuiltInId(MROToolkit.Mode.PerfModeKind.SilentTurbo),
+            StringComparison.Ordinal);
         if (emdoorTwoMode
             && (string.Equals(target, MROToolkit.Mode.PerfModeDefinition.BuiltInId(MROToolkit.Mode.PerfModeKind.Silent), StringComparison.Ordinal)
-                || string.Equals(target, MROToolkit.Mode.PerfModeDefinition.BuiltInId(MROToolkit.Mode.PerfModeKind.SilentTurbo), StringComparison.Ordinal)))
+                || silentTurboTarget))
         {
             target = MROToolkit.Mode.PerfModeDefinition.BuiltInId(MROToolkit.Mode.PerfModeKind.Balanced);
+        }
+        else if (nucBuiltInFamily && silentTurboTarget)
+        {
+            // NUC 没有静音狂暴档：旧配置记到该档时按狂暴显示。
+            target = MROToolkit.Mode.PerfModeDefinition.BuiltInId(MROToolkit.Mode.PerfModeKind.Turbo);
         }
         MROToolkit.Mode.PerfModeDefinition? targetMode = _modes.FirstOrDefault(m => string.Equals(m.Id, target, StringComparison.Ordinal));
         if (targetMode == null)
@@ -634,7 +644,8 @@ public partial class CustomModeWindow : Window
             if (MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily == true)
             {
                 // 本地 ACPI/EC 自定义档：不走 GCU 固件槽，交给 PerfModeService 单点写活动档并广播。
-                perf.NotifyExternalSwitch(id);
+                // 同时记住电源来源与开机意图，避免插拔电源按旧内置档重放把自定义顶掉。
+                perf.ActivateLocalProfile(id);
                 return true;
             }
             MROToolkit.Mode.PerfApplyOutcome? outcome = await perf.ActivateAsync(id, "wpf-editor", forceParameters: true);
@@ -1478,8 +1489,9 @@ public partial class CustomModeWindow : Window
         TccSwitch.IsEnabled = nucDirectUi || MROToolkit.Desktop.Services.WpfBackend.TccAdjustable || vendorProfile || ecPowerUi;
         DbSwitch.IsEnabled = nucDirectUi || MROToolkit.Desktop.Services.WpfBackend.GpuDynamicBoostAdjustable || vendorProfile || ecPowerUi;
         GpuTgpSlider.IsEnabled = nucDirectUi || MROToolkit.Desktop.Services.WpfBackend.GpuTgpAdjustable || vendorProfile || ecPowerUi;
-        // 风扇转换灵敏度（EC 1927）只对同方 EC 那套 16 点曲线表成立：其它通道没有这一位，整行不显示。
+        // 风扇转换灵敏度（EC 1927）只对同方 EC 那套 16 点曲线表成立：其它通道（含 NUC/UMI 风扇表）没有这一位，整行不显示。
         bool fanSensitivityVisible = MROToolkit.Desktop.Services.WpfBackend.IsTongfangFamily
+            && !MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily
             && MROToolkit.Desktop.Services.WpfBackend.FanCurve16Supported();
         if (FanSensitivityRow != null)
         {
@@ -2175,8 +2187,21 @@ public partial class CustomModeWindow : Window
         if (cpuOk)
         {
             MROToolkit.Desktop.Services.PowerWallRestore.Save(pl1, pl2, pl4);
+            if (MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily)
+            {
+                MROToolkit.Mode.PerfModeService.Instance?.ActivateLocalProfile(modeId);
+            }
         }
-            MROToolkit.Desktop.Services.WpfBackend.GcuTryApplyMode(3, out string customModeDetail);
+            string customModeDetail;
+            if (MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily)
+            {
+                // NUC 自定义功耗已在 ApplyCpuCustom 内按同方通用 EC 档位状态下发，这里不再重复触发。
+                customModeDetail = "NUC/UMI 自定义档已按同方通用 EC 档位状态下发";
+            }
+            else
+            {
+                MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryApplyMode(3, out customModeDetail);
+            }
             detail += " · " + customModeDetail;
             IReadOnlyList<MROToolkit.Mode.PerfApplyStep> systemSteps =
                 MROToolkit.Mode.PerfModeApplyPlanner.BuildSystemSettings(edited);
@@ -2289,7 +2314,7 @@ public partial class CustomModeWindow : Window
                 + (gpuPowerOk ? "" : " · 显卡功耗未下发")
                 + (fanOk ? "" : " · 风扇曲线未写入");
             // 技术明细只进日志（界面只留结论，避免一堆地址/回读值糊在脸上）。
-            Logger.WriteError("[gcu-ec] 自定义应用 cpu=" + cpuOk + " gpu=" + gpuOk + " fan=" + fanOk + " gpuPower=" + gpuPowerOk + " " + detail + " · " + gpuPowerDetail + " · " + fanDetail);
+            Logger.WriteError("[tongfang-ec] 自定义应用 cpu=" + cpuOk + " gpu=" + gpuOk + " fan=" + fanOk + " gpuPower=" + gpuPowerOk + " " + detail + " · " + gpuPowerDetail + " · " + fanDetail);
             await Task.CompletedTask;
         }
         catch (Exception ex)

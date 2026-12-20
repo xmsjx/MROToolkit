@@ -113,8 +113,11 @@ internal sealed record MachineIdentity(
 		&& (IsTongfang1020ProjectId(TongfangEcProjectId)
 			|| IsX10TiSBoard);
 
-	private bool IsX10TiSBoard => Board.Trim().Equals("GM7MPHS", StringComparison.OrdinalIgnoreCase)
-		&& Model.Contains("X10Ti-S", StringComparison.OrdinalIgnoreCase);
+	private bool IsX10TiSBoard => MatchesX10TiSBoard(Board, Model);
+
+	private static bool MatchesX10TiSBoard(string? board, string? model) =>
+		(board ?? "").Trim().Equals("GM7MPHS", StringComparison.OrdinalIgnoreCase)
+		&& (model ?? "").Contains("X10Ti-S", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>10/16/20 系且已读到有效 0x0740 项目号（ACPIDriver 或 WMI）。</summary>
 	internal bool Tongfang1020EcReady => Tongfang1020Family && IsTongfang1020ProjectId(TongfangEcProjectId);
@@ -124,6 +127,15 @@ internal sealed record MachineIdentity(
 	public bool IsUmi => ProcessorVendor == CpuVendorKind.Intel && HasUmiName(Model);
 
 	public bool IsIntelNuc => MatchesIntelNuc(ProcessorVendor, Board, Model);
+
+	/// <summary>
+	/// NUC X15（LAPKC 版号）：使用专用 HDRAM 灯带；
+	/// UMI 系列等其它 NUC 机型走同方通用灯带通道。
+	/// </summary>
+	internal bool NucX15LightbarFamily => ProcessorVendor == CpuVendorKind.Intel
+		&& ((Board ?? "").StartsWith("LAPKC", StringComparison.OrdinalIgnoreCase)
+			|| (Model ?? "").StartsWith("LAPKC", StringComparison.OrdinalIgnoreCase)
+			|| (Model ?? "").Contains("NUC X15", StringComparison.OrdinalIgnoreCase));
 
 	internal static bool MatchesIntelNuc(CpuVendorKind vendor, string? board, string? model) =>
 		vendor == CpuVendorKind.Intel && (HasUmiName(model)
@@ -304,13 +316,14 @@ internal sealed record MachineIdentity(
         CpuVendorKind processorVendor = CpuVendor.Kind;
         bool nucUmiFamily = MatchesIntelNuc(processorVendor, board, model);
         bool wujie16Pro = Wujie16ProMold.IsMold(board, model, bios, out string wujie16ProSource);
-        bool knownNonGcuBackend = whitelisted || baolongdaT14Family || xingyao14Family || nucUmiFamily
+        // Intel NUC/UMI 属于同方大类（tongfang.ec.* 通道），不再算"已有专用本地后端的非同方机型"。
+        bool knownNonGcuBackend = whitelisted || baolongdaT14Family || xingyao14Family
             || wujieBoard == WujieBoardKind.Ip3 || wujie16Pro;
         string tongfangSource = wujieBoard == WujieBoardKind.Ip3
             ? Ip3IdentitySource(board)
             : knownNonGcuBackend ? "dedicated-local-backend" : "unknown";
         bool wujieProduct = IsWujieProduct(model, board);
-        bool wujieLnl = !knownNonGcuBackend && !wujieApu
+        bool wujieLnl = !knownNonGcuBackend && !nucUmiFamily && !wujieApu
             && wujieProduct && processorVendor == CpuVendorKind.Intel
             && IsWujieLnlCandidate(wujieProduct, processorVendor, EcChargeLimit.IsLunarLakeCpu());
         bool emdoorPlatform = false;
@@ -339,11 +352,26 @@ internal sealed record MachineIdentity(
             {
             }
         }
-		bool tongfangFamily = !knownNonGcuBackend && !emdoorPlatform
-			&& ProbeTongfangFamily(board, model, processorVendor, whitelisted,
-				hasTongfangNvram, hasUwacpiService, hasFunctionalMulong, hasEcEvidence, out tongfangSource);
+		bool tongfangFamily;
+		if (nucUmiFamily && !knownNonGcuBackend && !emdoorPlatform)
+		{
+			tongfangFamily = true;
+			tongfangSource = "nuc-umi";
+		}
+		else
+		{
+			tongfangFamily = !knownNonGcuBackend && !emdoorPlatform
+				&& ProbeTongfangFamily(board, model, processorVendor, whitelisted,
+					hasTongfangNvram, hasUwacpiService, hasFunctionalMulong, hasEcEvidence, out tongfangSource);
+		}
         if (emdoorPlatform) tongfangSource = "emdoor-ewmi";
-        if (tongfangFamily && !wujieLnl && includeGcuFacts)
+        // 固定 TongfangEC 的平台（10/16/20 系、Intel NUC/UMI）不提供 TongfangGCU，
+        // 不做 GCU 服务/载荷探测；官方控制台隔离另由启动时的服务键检测独立判断。
+        bool tongfang1020Candidate = tongfangFamily && !nucUmiFamily && !whitelisted && !baolongdaT14Family
+            && !xingyao14Family && wujieBoard != WujieBoardKind.Ip3 && !wujieLnl
+            && (IsTongfang1020ProjectId(tongfangEcProjectId) || MatchesX10TiSBoard(board, model));
+        bool fixedEcPlatform = nucUmiFamily || tongfang1020Candidate;
+        if (tongfangFamily && !wujieLnl && !fixedEcPlatform && includeGcuFacts)
         {
             try { gcuInstalled = MechrevoHw.IsGcuServiceInstalled; } catch { }
             if (gcuInstalled)
@@ -459,9 +487,9 @@ internal sealed record MachineIdentity(
 			variantText, variantFamily,
 			wujieApu, "test", string.Empty)
 		{
-			TongfangFamily = wujieBoard != WujieBoardKind.Ip3 && (tongfangFamily || IsTongfang1020ProjectId(ecProjectId)) && !xingyaoBoard
-				&& !IsBaolongdaT14(boardText, modelText) && !MatchesIntelNuc(processorVendor, boardText, modelText)
-				&& !wujie16Pro,
+			TongfangFamily = wujieBoard != WujieBoardKind.Ip3
+				&& (tongfangFamily || IsTongfang1020ProjectId(ecProjectId) || MatchesIntelNuc(processorVendor, boardText, modelText))
+				&& !whitelisted && !xingyaoBoard && !IsBaolongdaT14(boardText, modelText) && !wujie16Pro,
 			ProcessorVendor = processorVendor,
 			Xingyao14Family = xingyaoBoard,
 			Xingyao15Family = xingyao15,

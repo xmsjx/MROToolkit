@@ -70,10 +70,10 @@ internal static class KeyboardChannelPolicy
                 "perkey",
                 StringComparison.Ordinal);
 
-            if (GcuEcKeyboard.Active)
+            if (TongfangEcKeyboard.Active)
             {
                 // EC 模式：以实际探测为准，不用注册表 KeyboardType / GCU 回退策略。
-                if (GcuEcKeyboard.IsHid)
+                if (TongfangEcKeyboard.IsHid)
                 {
                     return true;
                 }

@@ -80,6 +80,7 @@ public static class AppConfig
 			Init();
 		}
 		MigrateLogLevelDefault();
+		MigrateTongfangControlMode();
 		timer.Elapsed += Timer_Elapsed;
 	}
 
@@ -420,6 +421,65 @@ public static class AppConfig
 		{
 			Logger.WriteLine("log_level default migration failed: " + ex.Message);
 		}
+	}
+
+	/// <summary>
+	/// 控制模式配置改名：旧键 <c>gcu_ec_direct</c>（0 / 非 0）→ 新键 <c>tongfang_control_mode</c>（"TongfangEC" / "TongfangGCU"）。
+	/// <para>新键已存在时以新键为准，只清理旧键；只在启动时迁移一次，旧键之后不再参与读取。</para>
+	/// </summary>
+	private static void MigrateTongfangControlMode()
+	{
+		const string key = "tongfang_control_mode";
+		const string legacy = "gcu_ec_direct";
+		try
+		{
+			if (!config.ContainsKey(legacy))
+			{
+				return;
+			}
+			string? currentNew = config.TryGetValue(key, out object existing) ? existing?.ToString() : null;
+			string? legacyValue = config[legacy]?.ToString();
+			string? migrated = ResolveControlModeMigration(currentNew, legacyValue);
+			if (migrated != null && !string.Equals(migrated, currentNew?.Trim(), StringComparison.Ordinal))
+			{
+				config[key] = migrated;
+				Logger.WriteLine("tongfang_control_mode migrated from gcu_ec_direct: " + migrated);
+			}
+			config.Remove(legacy);
+			Persist();
+		}
+		catch (Exception ex)
+		{
+			Logger.WriteLine("tongfang_control_mode migration failed: " + ex.Message);
+		}
+	}
+
+	/// <summary>
+	/// 纯函数：控制模式配置迁移（旧键 <c>gcu_ec_direct</c> → 新键 <c>tongfang_control_mode</c>，存模式名）。
+	/// <para>新键已是合法模式名 ⇒ 原样保留（新值优先）；否则由旧键换算（非 0 = TongfangEC，其余 TongfangGCU）。</para>
+	/// <para>两个键都没有可用值 ⇒ 返回 null（不写新键）。</para>
+	/// </summary>
+	internal static string? ResolveControlModeMigration(string? currentNewValue, string? legacyValue)
+	{
+		if (IsControlModeName(currentNewValue))
+		{
+			return string.Equals(currentNewValue!.Trim(), "TongfangEC", StringComparison.OrdinalIgnoreCase)
+				? "TongfangEC" : "TongfangGCU";
+		}
+		if (legacyValue == null)
+		{
+			return null;
+		}
+		bool ec = int.TryParse(legacyValue.Trim(), out int value) && value != 0;
+		return ec ? "TongfangEC" : "TongfangGCU";
+	}
+
+	/// <summary>是否为新键认可的模式名（TongfangEC / TongfangGCU）。</summary>
+	internal static bool IsControlModeName(string? text)
+	{
+		string value = (text ?? string.Empty).Trim();
+		return string.Equals(value, "TongfangEC", StringComparison.OrdinalIgnoreCase)
+			|| string.Equals(value, "TongfangGCU", StringComparison.OrdinalIgnoreCase);
 	}
 
 	public static bool Exists(string name)

@@ -728,6 +728,9 @@ internal static class DiagnosticSystemInfo
 			int? adapterWatts = powerInputSample.AdapterWatts;
 			string wattsText = (adapterWatts.HasValue ? (PowerInputDecoder.DisplayAdapterWatts(adapterWatts.Value) + "W") : ("未解码（编码 0x" + (powerInputSample.BiosInfo3Raw & 0x78).ToString("X2") + "）"));
 			sb.AppendLine("适配器瓦数 0x49F: 0x" + powerInputSample.BiosInfo3Raw.ToString("X2") + " → " + wattsText);
+			bool turboSupported = PowerInputDecoder.TurboModeSupport(powerInputSample.BiosInfo3Raw);
+			sb.AppendLine("狂暴档支持 0x49F bit1 (TurboModeSupport): "
+				+ (turboSupported ? "1 → 支持狂暴档" : "0 → 不显示狂暴档（仅两档内置档）"));
 		}
 		else
 		{

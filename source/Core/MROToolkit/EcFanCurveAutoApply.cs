@@ -7,9 +7,9 @@ using MROToolkit.Mode;
 namespace MROToolkit;
 
 /// <summary>
-/// EC 控制模式下的自定义风扇曲线开机恢复。
+/// TongfangEC下的自定义风扇曲线开机恢复。
 /// <para>EC 的 16 段风扇表放在 HDRAM 里，重启后回到固件默认，因此需要在开机后按上次保存的点位重写一次。</para>
-/// <para>触发条件：走同方 EC 通道（非无界/非宝龙达/非 NUC）、当前档位是自定义档、该档曲线开关未关闭、
+/// <para>触发条件：走同方 EC 通道（非无界/非宝龙达，含 NUC/UMI）、当前档位是自定义档、该档曲线开关未关闭、
 /// 且该档保存过占空比点位；温度轴优先用该档保存的温度轴，没有则读 EC 当前表。</para>
 /// </summary>
 internal static class EcFanCurveAutoApply
@@ -18,13 +18,13 @@ internal static class EcFanCurveAutoApply
 
 	internal static void Schedule()
 	{
-		if (!GcuEcMode.IsEcMode)
+		if (!TongfangControlModeService.IsEcMode)
 		{
 			return;
 		}
-		if (Program.hw?.WujieSmuApu == true || Program.hw?.UsesBaolongda == true || Program.hw?.IsNucUmiFamily == true)
+		if (Program.hw?.WujieSmuApu == true || Program.hw?.UsesBaolongda == true)
 		{
-			// 这三类各有自己的风扇曲线通道，不走本路径。
+			// 这两类各有自己的风扇曲线通道，不走本路径。
 			return;
 		}
 		if (Interlocked.Exchange(ref _scheduled, 1) != 0)

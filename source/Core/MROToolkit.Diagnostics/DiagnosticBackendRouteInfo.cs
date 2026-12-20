@@ -95,6 +95,11 @@ internal static class DiagnosticBackendRouteInfo
 			}
 			sb.AppendLine("  运行期机型事实：" + (runtimeIdentity == null ? "(路由未运行，见下方重采)" : runtimeSummary));
 			sb.AppendLine("  诊断重采事实：" + freshSummary);
+			MachineIdentity modeIdentity = runtimeIdentity ?? freshIdentity;
+			TongfangControlModePolicy modePolicy = TongfangControlModeService.PolicyFor(modeIdentity);
+			sb.AppendLine("  同方家族=" + modeIdentity.TongfangFamily
+				+ " · 支持 TongfangGCU=" + modePolicy.SupportsGcu
+				+ " · 当前控制模式=" + TongfangControlModeService.CurrentModeName);
 			if (runtimeIdentity != null && !string.Equals(runtimeSummary, freshSummary, StringComparison.Ordinal))
 			{
 				sb.AppendLine("  ⚠️ 运行期事实与诊断重采**不一致**（机型事实在运行期间发生变化，或采集失败方向不同）：");
@@ -125,9 +130,9 @@ internal static class DiagnosticBackendRouteInfo
 			MechrevoBackendKind actual = MechrevoBackendOrder.LastActualKind;
 			bool probed = runtimeDecision != null;
 			// EC-only 不探测后端，LastActualKind 保持 None；此时实际运行的是本地 EC 通道。
-			bool ecOnly = GcuEcMode.IsEcMode && actual == MechrevoBackendKind.None
+			bool ecOnly = TongfangControlModeService.IsEcMode && actual == MechrevoBackendKind.None
 				&& !MechrevoBackendOrder.LastProbeAttempted;
-			string actualText = ecOnly ? "TongfangEc（EC-only 本地）" : (probed ? actual.ToString() : "(未探测)");
+			string actualText = ecOnly ? "TongfangEC（本地控制）" : (probed ? actual.ToString() : "(未探测)");
 			sb.AppendLine("  实际后端（探测结果）：" + actualText);
 			sb.AppendLine("  最近一次是否使用兜底：" + (probed && MechrevoBackendOrder.LastFallbackUsed ? "是 ⚠️" : "否"));
 			if (probed)

@@ -47,7 +47,7 @@ internal static class FanCurveBackendFactory
 				// 仅接入只读转速，风扇曲线通道尚未接入。
 				return FanCurveBackendKind.None;
 			default:
-				return GcuEcExperimental.LocalFanCurve ? FanCurveBackendKind.Ec : FanCurveBackendKind.Gcu;
+				return TongfangEcControl.LocalFanCurve ? FanCurveBackendKind.Ec : FanCurveBackendKind.Gcu;
 		}
 	}
 }

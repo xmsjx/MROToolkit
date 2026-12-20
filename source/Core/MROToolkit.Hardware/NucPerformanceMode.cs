@@ -17,14 +17,65 @@ public static class NucPerformanceMode
     private const int FanModeAddress = 1963;  // 0x7AB · 低 4 位风扇模式
     private const int FanBoostAddress = 1873; // 0x751 · 风扇增强
     private const int DStateAddress = 1931;   // 0x78B · GPU D-State 低 3 位
+    private const int CustomFlagAddress = 1798; // 0x706 · 自定义档标志（64=普通，65=自定义）
 
     /// <summary>NUC 原厂 Benchmark/极致狂暴档；EC 风扇模式与狂暴同为性能表，靠本标志区分。</summary>
     public const int ExtremeVisualMode = 5;
+
+    /// <summary>
+    /// 视觉档 → 档位记忆里的内置档 ID：NUC 只有静音/平衡/狂暴三档，
+    /// 极致狂暴是运行期标记、不落档位记忆，自定义档由调用方按 custom 处理。
+    /// </summary>
+    internal static string? ModeIdForVisual(int visualMode) => visualMode switch
+    {
+        0 => PerfModeDefinition.BuiltInId(PerfModeKind.Balanced),
+        1 => PerfModeDefinition.BuiltInId(PerfModeKind.Turbo),
+        2 => PerfModeDefinition.BuiltInId(PerfModeKind.Silent),
+        _ => null
+    };
+
+    /// <summary>
+    /// 档位记忆里的 ID → NUC 视觉档。同方的「静音狂暴」在 NUC 上没有对应档位，一律返回 -1，
+    /// 避免把该档当成狂暴显示。
+    /// </summary>
+    internal static int VisualForModeId(string? modeId)
+    {
+        if (string.IsNullOrWhiteSpace(modeId))
+        {
+            return -1;
+        }
+        if (modeId.StartsWith("custom", StringComparison.OrdinalIgnoreCase))
+        {
+            return 3;
+        }
+        return modeId switch
+        {
+            "silent" => 2,
+            "balanced" => 0,
+            "turbo" => 1,
+            _ => -1
+        };
+    }
+
+    /// <summary>
+    /// 视觉档 → 控制台档位号（0 静音 / 1 平衡 / 2 狂暴 / 3 自定义）。
+    /// NUC 的 EC 只回读视觉档，写进 OperatingMode 前必须按这张表换算。
+    /// </summary>
+    internal static int ToOperatingMode(int visualMode) => visualMode switch
+    {
+        0 => (int)ConsoleOperatingMode.Gaming,
+        1 or ExtremeVisualMode => (int)ConsoleOperatingMode.Turbo,
+        2 => (int)ConsoleOperatingMode.Office,
+        3 => (int)ConsoleOperatingMode.Customize,
+        _ => -1
+    };
 
     // 极致狂暴标记：EC 上这一档与普通狂暴写同一个值，回读分不出来，所以记在配置里（跨重启有效）。
     private const string ExtremeMarkerKey = "nuc_extreme_marker";
 
     private static int _lastAppliedVisualMode = -1;
+    private static int _selfCustomMode;
+    private static int _selfCustomFanMode = -1;
 
     /// <summary>当前是否切到极致狂暴（EC 1963 与普通狂暴同为 1，无法靠回读区分）。</summary>
     public static bool IsExtremeActive
@@ -125,6 +176,8 @@ public static class NucPerformanceMode
     public static bool TryApply(int visualMode, out string detail)
     {
         detail = "";
+        System.Threading.Volatile.Write(ref _selfCustomMode, 0);
+        _selfCustomFanMode = -1;
         SetExtremeMarker(visualMode);
         byte pl1;
         byte pl2;
@@ -162,18 +215,19 @@ public static class NucPerformanceMode
         // 按官方控制台顺序：功耗墙 → GPU DState → 模式字节 1963。
         // 模式灯由固件按模式字节接管，不再手动写 1957。
         bool fanMode = TryApplyFanMode(visualMode, out string fanDetail);
+        bool fanBoost = TryApplyFanBoost(visualMode, out string fanBoostDetail);
         bool fanTable = TryApplyFanTableForMode(visualMode, out string fanTableDetail);
         bool dstate = TryApplyDState(visualMode, out string dstateDetail);
         // 非自定义档：清除 Custom Mode 标志，交还 EC 原生模式。
-        TryWrite(1798, 64);
+        TryWrite(CustomFlagAddress, 64);
         bool read1 = TryRead(Pl1WriteAddress, out int rb1);
         bool read2 = TryRead(Pl2WriteAddress, out int rb2);
         bool read3 = TryRead(Pl4WriteAddress, out int rb3);
         detail += $"PL1={pl1} PL2={pl2} PL4={pl4} 写入={write1 && write2 && write3} 回读={rb1}/{rb2}/{rb3} "
-            + fanDetail + " " + fanTableDetail + " " + dstateDetail;
+            + fanDetail + " " + fanBoostDetail + " " + fanTableDetail + " " + dstateDetail;
         // 风扇表失败不判整个模式失败，PL/模式字节仍按官方路径生效。
         return write1 && write2 && write3 && read1 && read2 && read3
-            && fanMode && dstate && rb1 == pl1 && rb2 == pl2 && rb3 == pl4;
+            && fanMode && fanBoost && dstate && rb1 == pl1 && rb2 == pl2 && rb3 == pl4;
     }
 
     /// <summary>自定义档：PL1/PL2/PL4 直接写自定义 EC 槽（1923/1924/1925）。</summary>
@@ -190,6 +244,9 @@ public static class NucPerformanceMode
         int p2 = Math.Clamp(pl2.Value, 5, 250);
         int headroom = PowerLimitOrder.CustomPl4HeadroomWatts(CpuVendor.IsAmd);
         int p4 = Math.Clamp(pl4.Value, Math.Min(250, p2 + headroom), 250);
+        // 自定义档不改 1963，记下当前风扇模式作为基线：固件外部切档后基线变化即退出自定义显示。
+        _selfCustomFanMode = TryRead(FanModeAddress, out int baselineFanMode) ? (baselineFanMode & 0x0F) : -1;
+        System.Threading.Volatile.Write(ref _selfCustomMode, 1);
         bool w1 = TryWrite(Pl1WriteAddress, p1);
         bool w2 = TryWrite(Pl2WriteAddress, p2);
         bool w3 = TryWrite(Pl4WriteAddress, p4);
@@ -211,6 +268,7 @@ public static class NucPerformanceMode
         bool tccDisabled = DeclarationRuntime.Flag("tcc", "disabled");
         int tccBack = 0;
         bool tccSkip = false;
+        bool stateOk = true;
         if (tccViaSmu)
         {
             tccOk = TryApplyTempWallViaSmu(tcc, out string wallDetail);
@@ -256,14 +314,17 @@ public static class NucPerformanceMode
         }
         tccSkip = !tcc.HasValue && tccHaveCurrent && tccCurrent == tccRaw;
         tccOk = tccSkip || TryWrite(1926, tccRaw);
-        // 触发字节 bit5=0x20 让 EC 重新锁存自定义功耗配置；bit0-2 与 bit4 由统一入口原样保留。
-        EcTriggerByte.TryApply(EcTriggerByte.Latch, 0);
-        TryWrite(1798, 65);
+        // 自定义档的模式字节、档位字节、trigger 与 0x706 门控统一走同方 EC 的
+        // TryApplyMode：它按同一套顺序写 0x751/0x7AB/0x767/0x706，避免 NUC 单独维护一份。
+        stateOk = TongfangEcControl.TryApplyMode(3, out string stateDetail,
+            includeVendorLighting: false, assumeFirmwareCustomSlot: true);
+        detail += " · " + stateDetail;
         bool tccRead = TryRead(1926, out tccBack);
         // 官方只要求写入成功；EC 对 TCC 的回读可能是掩码后的值，不能因此判整个自定义档失败。
         tccOk = tccOk && tccRead;
         }
-        bool allOk = w1 && w2 && w3 && r1 && r2 && r3 && tccOk && rb1 == p1 && rb2 == p2 && rb3 == p4;
+        bool allOk = w1 && w2 && w3 && r1 && r2 && r3 && tccOk && stateOk
+            && rb1 == p1 && rb2 == p2 && rb3 == p4;
         // 技术明细只进日志；返回给界面的只说明"设了多少、成没成"。
         Logger.WriteLine("[ec-power] 自定义 PL1=" + p1 + " PL2=" + p2 + " PL4=" + p4
             + " 写入=" + (w1 && w2 && w3) + " 回读=" + rb1 + "/" + rb2 + "/" + rb3
@@ -369,7 +430,8 @@ public static class NucPerformanceMode
             2 => 3,      // Quiet
             _ => 2       // Standard
         };
-        int value = (current & 0xF0) | wanted;
+        // bit4 是自定义门控：写内置档时必须清掉，否则回读会一直当成自定义。
+        int value = (current & 0xE0) | wanted;
         bool write = TryWrite(FanModeAddress, value);
         bool read = TryRead(FanModeAddress, out int back);
         detail += $"FanMode=0x{value:X2} 写入={write} 回读=0x{back:X2}";
@@ -378,7 +440,19 @@ public static class NucPerformanceMode
 
     private static bool TryApplyFanBoost(int visualMode, out string detail)
     {
-        int value = visualMode == 1 ? 64 : 0;
+        if (!TryRead(FanBoostAddress, out int current) || current < 0 || current > 255)
+        {
+            detail = "档位字节读取失败";
+            return false;
+        }
+        // 0x751：平衡 0x00，性能/自定义 0x10，静音 0xA0；bit6 是强冷位，必须原样保留。
+        int clamp = visualMode switch
+        {
+            2 => 0xA0,
+            1 or 5 or 3 => 0x10,
+            _ => 0x00
+        };
+        int value = (current & 0xC0) | clamp;
         bool write = TryWrite(FanBoostAddress, value);
         bool read = TryRead(FanBoostAddress, out int back);
         detail = $"FanBoost={value} 写入={write} 回读={back}";
@@ -431,16 +505,43 @@ public static class NucPerformanceMode
 
     public static bool TryReadVisualMode(out int visualMode)
     {
-        visualMode = -1;
-        if (!TryRead(FanModeAddress, out int raw) || raw < 0) return false;
-        visualMode = (raw & 0x0F) switch
+        if (!TryRead(CustomFlagAddress, out int customRaw)) customRaw = -1;
+        bool haveFanMode = TryRead(FanModeAddress, out int raw) && raw >= 0;
+        if (!haveFanMode)
         {
+            visualMode = -1;
+            return false;
+        }
+        visualMode = DecodeVisualMode(raw, customRaw,
+            System.Threading.Volatile.Read(ref _selfCustomMode) != 0, _selfCustomFanMode);
+        if (visualMode != 3 && System.Threading.Volatile.Read(ref _selfCustomMode) != 0)
+        {
+            // 0x7AB 已被外部改走：自定义显示失效，按固件当前档位显示。
+            System.Threading.Volatile.Write(ref _selfCustomMode, 0);
+            _selfCustomFanMode = -1;
+        }
+        return visualMode >= 0;
+    }
+
+    /// <summary>0x7AB / 0x706 回读解码（纯函数，便于离线断言）。</summary>
+    internal static int DecodeVisualMode(int fanModeRaw, int customRaw, bool selfCustom, int selfFanMode)
+    {
+        int fanMode = fanModeRaw & 0x0F;
+        bool customFlag = customRaw == 65;
+        // 0x7AB bit4 是自定义门控；固件可能在运行中把 0x706 改回 0x40，但门控位仍保留。
+        bool customGate = (fanModeRaw & 0x10) != 0;
+        if (customFlag || customGate
+            || (selfCustom && (selfFanMode < 0 || fanMode == selfFanMode)))
+        {
+            return 3;
+        }
+        return fanMode switch
+        {
+            0 or 2 => 0, // 开机默认值与标准档写入值都算平衡档
             1 => 1,
-            2 => 0,
             3 => 2,
             _ => -1
         };
-        return visualMode >= 0;
     }
 
     private static bool TryRead(int address, out int value)

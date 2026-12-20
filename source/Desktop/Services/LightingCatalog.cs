@@ -21,11 +21,11 @@ internal static class LightingCatalog
 
     internal static (string Effect, string Name)[] CurrentLightbarEffects()
     {
-        if (WpfBackend.MachineIsIntelNuc)
+        if (WpfBackend.MachineUsesUmiLightbar)
         {
             return new[] { ("Single", Strings.EffectSingle), ("Rainbow", Strings.EffectRainbow) };
         }
-        if (WpfBackend.MachineIsNucUmiFamily || WpfBackend.MachineIsBaolongda || !IteLightingLocal.HasUsbLightbar)
+        if (WpfBackend.MachineIsBaolongda || !IteLightingLocal.HasUsbLightbar)
         {
             return LightbarEffects;
         }
