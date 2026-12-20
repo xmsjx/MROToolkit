@@ -43,13 +43,23 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      # TopLapRGB 源码不在本仓库；固定提交保证发布产物可复现，升级时需同步改这里。
+      - name: Checkout TopLapRGB dependency
+        uses: actions/checkout@v4
+        with:
+          repository: Motu-Z/TopLapRGB
+          ref: 4b0c154f5494e5fdd0dec4a5da6e2ba59ed1a511
+          path: TopLapRGB-dep
+          persist-credentials: false
+
       - name: Publish WPF app
         shell: pwsh
         run: |
           dotnet publish "source/Desktop/MROToolkit.csproj" `
             -c Release `
             -o "ci-publish" `
-            -p:NoWarn=WFO1000%3BCA1416
+            -p:NoWarn=WFO1000%3BCA1416 `
+            -p:TopLapRgbRoot=${{ github.workspace }}\TopLapRGB-dep\
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build update zip
