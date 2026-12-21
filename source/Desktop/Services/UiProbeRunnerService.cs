@@ -13,7 +13,7 @@ namespace MROToolkit.Desktop.Services;
 /// MROToolkit.exe --ui-probe list
 /// MROToolkit.exe --ui-probe wujie:settings
 /// MROToolkit.exe --ui-probe all:custommode
-/// 无参数时也读环境变量 LMECHREVO_UI_PROBE=&lt;profile&gt;:&lt;form&gt;。
+/// 无参数时也读环境变量 MRTECHREVO_UI_PROBE=&lt;profile&gt;:&lt;form&gt;。
 /// 能力档：all / wujie / baolongda / gen50 / minimal；窗体：settings / custommode / fancurve。
 /// 启动时用合成能力位构造 MechrevoHw，并置 Program.UiAuditUseReportedCapabilities=true。
 /// </code>

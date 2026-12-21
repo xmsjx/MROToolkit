@@ -65,6 +65,11 @@ internal static class TongfangWmiEc
 	{
 		if (MROToolkit.Helpers.OfficialConsoleIsolation.EcReadOnly || !IsAvailable)
 			return false;
+		if (EcWriteGuard.Blocks(address))
+		{
+			EcWriteGuard.Report(address, value);
+			return false;
+		}
 		return TryInvoke(((ulong)value << 16) | address, requireReturn: false, out _);
 	}
 

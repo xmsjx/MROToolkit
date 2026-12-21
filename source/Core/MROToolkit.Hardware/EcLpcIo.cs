@@ -457,6 +457,11 @@ internal static class EcLpcIo
 	internal static bool TryWriteByte(int address, byte value, out int readBack)
 	{
 		readBack = -1;
+		if (EcWriteGuard.Blocks(address))
+		{
+			EcWriteGuard.Report(address, value);
+			return false;
+		}
 		if (IsKeyboardBrightnessWriteAddress(address))
 		{
 			if (!IsKeyboardBrightnessValue(value))

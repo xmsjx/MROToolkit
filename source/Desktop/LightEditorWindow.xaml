@@ -144,12 +144,7 @@
             <Grid x:Name="ColorRow" Grid.Row="4" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                 <TextBlock x:Name="ColorLabel" Text="{x:Static loc:WpfStrings.MultiColorLabel_Text}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <StackPanel Grid.Column="1">
-                    <UniformGrid x:Name="WideColorPresetPanel" Columns="8" Width="216"
-                                 HorizontalAlignment="Left" Margin="0,0,0,3" Visibility="Collapsed" />
-                    <Button x:Name="ColorButton" Content="{x:Static loc:WpfStrings.ColorPickerWindow_Title}"
-                            Style="{StaticResource FlatButton}" HorizontalAlignment="Left" Click="Color_Click" />
-                </StackPanel>
+                <StackPanel x:Name="ColorPickerHost" Grid.Column="1" />
             </Grid>
             <Border x:Name="MixRow" Grid.Row="5" Visibility="Collapsed">
                 <StackPanel>

@@ -2,6 +2,7 @@
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using MROToolkit;
+using MROToolkit.Desktop.Resources;
 using MROToolkit.Desktop.Services;
 
 namespace MROToolkit.Desktop;
@@ -33,7 +34,7 @@ public partial class SettingsWindow
             MicaTintText.Text = tint + "%";
             _syncingTint = false;
             MicaTintSlider.IsEnabled = mica;
-            MicaTintSlider.ToolTip = mica ? null : "先开启云母材质背景，强度才会生效";
+            MicaTintSlider.ToolTip = mica ? null : WpfStrings.SettingsMicaTintHint;
         }
         catch
         {
@@ -53,17 +54,17 @@ public partial class SettingsWindow
         try
         {
             MicaTintSlider.IsEnabled = mica;
-            MicaTintSlider.ToolTip = mica ? null : "先开启云母材质背景，强度才会生效";
+            MicaTintSlider.ToolTip = mica ? null : WpfStrings.SettingsMicaTintHint;
         }
         catch
         {
         }
         if (mica && !active)
         {
-            Status("云母材质背景：当前系统/窗口不支持（需 Win11 22H2+），已回退纯色");
+            Status(WpfStrings.SettingsMicaUnsupported);
             return;
         }
-        Status(mica ? "云母材质背景：已开启" : "云母材质背景：已关闭");
+        Status(mica ? WpfStrings.SettingsMicaEnabled : WpfStrings.SettingsMicaDisabled);
     }
 
     private void MicaTint_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -91,7 +92,8 @@ public partial class SettingsWindow
         {
             AppConfig.Flush();
             int tint = (int)Math.Round(MicaTintSlider.Value);
-            Status("云母强度：" + tint + "%" + (WindowBackdrop.Mode == BackdropMode.Mica ? "" : "（云母未开启，暂不生效）"));
+            Status(string.Format(WpfStrings.SettingsMicaStrengthFormat, tint,
+                WindowBackdrop.Mode == BackdropMode.Mica ? "" : WpfStrings.SettingsMicaInactiveSuffix));
         }
         catch
         {

@@ -128,9 +128,10 @@ public static class OfficialConsoleIsolation
 
 	private const string PackageAumid = "CCU.WinUI_wrbgcf7aesyd8!App";
 
-	private static readonly string[] UiProcessNames = new string[5] { "CCUWinUI", "SystrayComponent", "ControlCenterU", "GamingCenterU", "GCUUI" };
+	private static readonly string[] UiProcessNames = new string[7] { "CCUWinUI", "SystrayComponent", "ControlCenterU", "GamingCenterU", "GCUUI", "UniwillConsole", "UniwillConsoleShell" };
 
-	private static readonly string[] GcuServiceNames = new string[3] { "GCUService", "GCUBridge", "AiStoneService" };
+	// 30 系及更早的官方控制台没有 GCU，后台是 UniwillService，一并纳入检测与隔离。
+	private static readonly string[] GcuServiceNames = new string[4] { "GCUService", "GCUBridge", "AiStoneService", "UniwillService" };
 	private static readonly Lazy<string[]> StartupGcuServices = new(() =>
 		GcuServiceNames.Where(Hardware.TongfangControlModeService.GcuServiceKeyExists).ToArray());
 	private const uint ServiceStopped = 1;
@@ -139,7 +140,7 @@ public static class OfficialConsoleIsolation
 	private const uint ServiceRunning = 4;
 	private const int DisabledServiceStartMode = 4;
 
-	private static readonly string[] OfficialMarkers = new string[7] { "CCUWinUI.exe", "SystrayComponent.exe", "ControlCenterU.exe", "GamingCenterU.exe", "GCUUI.exe", "CCU.WinUI_", "CCU.WinUI_wrbgcf7aesyd8" };
+	private static readonly string[] OfficialMarkers = new string[9] { "CCUWinUI.exe", "SystrayComponent.exe", "ControlCenterU.exe", "GamingCenterU.exe", "GCUUI.exe", "UniwillConsole.exe", "UniwillConsoleShell.exe", "CCU.WinUI_", "CCU.WinUI_wrbgcf7aesyd8" };
 
 	private static readonly string[] RunKeyPaths = new string[2] { "Software\\Microsoft\\Windows\\CurrentVersion\\Run", "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce" };
 
@@ -1498,8 +1499,22 @@ public static class OfficialConsoleIsolation
 		try
 		{
 			string path2 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "OEM");
-			return Directory.Exists(path2) && Directory.EnumerateFiles(path2, "*.exe", SearchOption.AllDirectories)
-				.Any(file => UiProcessNames.Contains(Path.GetFileNameWithoutExtension(file), StringComparer.OrdinalIgnoreCase));
+			if (Directory.Exists(path2) && Directory.EnumerateFiles(path2, "*.exe", SearchOption.AllDirectories)
+				.Any(file => UiProcessNames.Contains(Path.GetFileNameWithoutExtension(file), StringComparer.OrdinalIgnoreCase)))
+			{
+				return true;
+			}
+		}
+		catch
+		{
+			// OEM 目录不可访问时继续走下面的旧控制台判定。
+		}
+		// 4) 30 系及更早的控制台落在 System32\UniwillService 下，没有卸载注册项与 MSIX 包。
+		try
+		{
+			string legacyDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32\\UniwillService");
+			return File.Exists(Path.Combine(legacyDir, "UniwillConsole.exe"))
+				|| File.Exists(Path.Combine(legacyDir, "UniwillConsoleShell.exe"));
 		}
 		catch
 		{

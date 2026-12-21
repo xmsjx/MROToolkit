@@ -177,6 +177,11 @@ internal static class UmiLightbar
 
     private static bool Write(nint handle, int address, byte value)
     {
+        if (EcWriteGuard.Blocks(address))
+        {
+            EcWriteGuard.Report(address, value);
+            return false;
+        }
         nint inBuffer = Marshal.AllocHGlobal(8);
         nint outBuffer = Marshal.AllocHGlobal(16);
         try

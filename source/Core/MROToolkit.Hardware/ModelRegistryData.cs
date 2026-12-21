@@ -560,15 +560,18 @@ public sealed class ModelRegistryData
 
 	/// <summary>按声明顺序匹配机型；命中返回该条声明（含合并后的通道），未命中返回 null（= 走各功能自己的实时探测）。</summary>
 	public MachineManifest MatchManifest(string board, string model, string platformCode, string bios, out string reason)
-		=> MatchManifest(board, model, platformCode, bios, CpuVendor.Kind, -1, out reason);
+		=> MatchManifest(board, model, platformCode, bios, CpuVendor.Kind, -1, tongfang1020Scope: true, out reason);
 
 	private MachineManifest MatchManifest(string board, string model, string platformCode, string bios,
-		CpuVendorKind vendor, int ecProjectId, out string reason)
+		CpuVendorKind vendor, int ecProjectId, bool tongfang1020Scope, out string reason)
 	{
 		reason = null;
 		foreach (MachineManifest manifest in Manifests)
 		{
 			if (manifest.Id == "wujie-lnl") continue;
+			// 10/16/20 系的项目号区间与其它同方机型重叠，只有机型事实认定属于这一支才参与匹配，
+			// 否则 NUC/UMI 这类自带声明的机型会先被这一条命中，跟着套用 10/16/20 的风扇表与限充声明。
+			if (manifest.Id == "tongfang-1020-ec" && !tongfang1020Scope) continue;
 			reason = manifest.Match.Hit(board, model, platformCode, bios, ecProjectId, vendor);
 			if (reason != null)
 			{
@@ -604,7 +607,7 @@ public sealed class ModelRegistryData
 		}
 		int ecProjectId = identity.TongfangFamily ? identity.TongfangEcProjectId : -1;
 		return MatchManifest(identity.Board, identity.Model, identity.ProjectId, identity.Bios,
-			identity.ProcessorVendor, ecProjectId, out reason);
+			identity.ProcessorVendor, ecProjectId, identity.Tongfang1020ManifestScope, out reason);
 	}
 
 	/// <summary>
@@ -626,7 +629,7 @@ public sealed class ModelRegistryData
 		}
 		int ecProjectId = query.TongfangFamily ? query.EcProjectId : -1;
 		MachineManifest machineManifest = MatchManifest(query.Board, query.Model, query.PlatformCode, null,
-			query.ProcessorVendor, ecProjectId, out reason);
+			query.ProcessorVendor, ecProjectId, tongfang1020Scope: true, out reason);
 		if (machineManifest != null)
 		{
 			return machineManifest;

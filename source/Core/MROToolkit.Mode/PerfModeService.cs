@@ -889,7 +889,11 @@ internal sealed class PerfModeService
 		}
 		try
 		{
-			PowerNative.SetPowerMode(enable ? 1 : 0);
+			// 打开就把当前档位的电源模式落一次；关闭只停止接管，不改当前状态。
+			if (enable)
+			{
+				PowerNative.SetPowerMode(1);
+			}
 		}
 		catch (Exception ex)
 		{
@@ -939,8 +943,8 @@ internal sealed class PerfModeService
 			}
 			else
 			{
-				PowerNative.SetPowerMode(0);
-				Logger.WriteLine("[power] 已关闭联动 ⇒ Windows 电源模式回到「平衡」");
+				// 关闭联动只表示"不再由本程序管电源模式"，保持当前档位对应的状态，不主动改。
+				Logger.WriteLine("[power] 已关闭联动 ⇒ 不再改动 Windows 电源模式（保持当前）");
 			}
 		}
 	}
@@ -966,6 +970,9 @@ internal sealed class PerfModeService
 			2 => 2,
 			0 => 0,
 			1 => 1,
+			// 极致狂暴与狂暴共用「高性能电源」这一档；是否真的改电源模式由上面的
+			// bd_power_overlay（设置里的高性能电源联动）决定，关掉联动就不动。
+			5 => 1,
 			_ => -1
 		};
 		if (overlay < 0)
@@ -1131,16 +1138,20 @@ internal sealed class PerfModeService
 	private async Task<PerfApplyStepOutcome?> ApplyEcLocalGpuAsync(PerfModeDefinition mode, CancellationToken ct)
 	{
 		var settings = mode.Settings;
+		bool applyOverclock = settings.GpuOverclockOn.HasValue
+			|| settings.GpuCoreOffset.HasValue
+			|| settings.GpuMemoryOffset.HasValue;
 		bool applyPower = !EcGpuPower.UsesLinkedPower(_hw)
 			&& (settings.GpuTgp.HasValue || settings.GpuDynamicBoost.HasValue || settings.GpuDynamicBoostOn.HasValue);
 		var powerStep = new PerfApplyStep(PerfApplyStepKind.WriteFirmwareField, "GpuConfigurableTGPTarget",
 			settings.GpuTgp?.ToString(), Verify: PerfApplyVerify.GpuPowerLimit);
 		try
 		{
-			bool ocOn = settings.GpuOverclockOn == true;
+			bool ocOn = applyOverclock && settings.GpuOverclockOn == true;
 			int core = ocOn ? settings.GpuCoreOffset.GetValueOrDefault() : 0;
 			int memory = ocOn ? settings.GpuMemoryOffset.GetValueOrDefault() : 0;
-			bool ocOk = await _backend.ApplyGpuOverclockAsync(ocOn, core, memory, ct).ConfigureAwait(continueOnCapturedContext: false);
+			bool ocOk = !applyOverclock
+				|| await _backend.ApplyGpuOverclockAsync(ocOn, core, memory, ct).ConfigureAwait(continueOnCapturedContext: false);
 			bool powerOk = true;
 			string powerDetail = "未配置";
 			if (applyPower)
@@ -1273,18 +1284,52 @@ internal sealed class PerfModeService
 			: PerfModeApplyPlanner.BuildSharedBuiltIn(mode with { Settings = shared.Settings }, caps);
 		// EC 直连：没有 GCU 固件通道 ⇒ 字段步不下发，记 Stale（不算失败，界面提示"可能没生效"）。
 		List<PerfApplyStepOutcome> ecSkippedSteps = new List<PerfApplyStepOutcome>();
+		bool ecCustomApplied = false;
+		bool ecCustomPowerConfigured = false;
 		if (ecLocalOnly)
 		{
 			List<PerfApplyStep> kept = new List<PerfApplyStep>();
 			// 自定义档：先按同一条 EC 写入口把档位配置里的参数下发，再决定字段步标记。
-			bool ecApplied = false;
 			if (mode.IsCustom && hw != null)
 			{
-				int? tccTarget = mode.Settings.TccOn == true ? mode.Settings.TccTarget : null;
-				ecApplied = MROToolkit.Hardware.NucPerformanceMode.TryApplyCustom(
-					mode.Settings.Pl1, mode.Settings.Pl2, mode.Settings.Pl4, tccTarget, out string ecDetail);
-				Logger.WriteLineIfChanged("ec-direct-custom-power",
-					"[perfmode] EC 直连自定义功耗墙：" + (ecApplied ? "已应用" : "未应用") + " · " + ecDetail);
+				ecCustomPowerConfigured = mode.Settings.Pl1.GetValueOrDefault() > 0
+					&& mode.Settings.Pl2.GetValueOrDefault() > 0
+					&& mode.Settings.Pl4.GetValueOrDefault() > 0;
+				if (ecCustomPowerConfigured)
+				{
+					int? tccTarget = mode.Settings.TccOn == true ? mode.Settings.TccTarget : null;
+					ecCustomApplied = MROToolkit.Hardware.NucPerformanceMode.TryApplyCustom(
+						mode.Settings.Pl1, mode.Settings.Pl2, mode.Settings.Pl4, tccTarget, out string ecDetail,
+						applyModeState: false);
+					Logger.WriteLineIfChanged("ec-direct-custom-power",
+						"[perfmode] EC 直连自定义功耗墙：" + (ecCustomApplied ? "已应用" : "未应用") + " · " + ecDetail);
+					// NUC/UMI 的风扇曲线由本机风扇表承担：EC 直连没有固件槽，规划器不会生成曲线步骤，
+					// 切到自定义档时在这里按该档存档补写一次，否则只有功耗下发、曲线仍是上一档的。
+					if (ecCustomApplied && hw.IsNucUmiFamily)
+					{
+						MROToolkit.SavedCurveOutcome curveOutcome = MROToolkit.EcFanCurveAutoApply.ApplySavedCurve(mode);
+						Logger.WriteLineIfChanged("ec-direct-custom-fan",
+							"[perfmode] EC 直连自定义风扇曲线（" + mode.Id + "）⇒ "
+							+ (curveOutcome switch
+							{
+								MROToolkit.SavedCurveOutcome.Applied => "已应用",
+								MROToolkit.SavedCurveOutcome.Skipped => "该档未启用曲线，跳过",
+								_ => "未应用"
+							}));
+						// 曲线写了没成功要算进本次下发结果，不能被"功耗已应用"盖过去。
+						if (curveOutcome == MROToolkit.SavedCurveOutcome.Failed)
+						{
+							ecSkippedSteps.Add(new PerfApplyStepOutcome(
+								new PerfApplyStep(PerfApplyStepKind.WriteFanCurve, null, null, 0, true, null, PerfApplyVerify.FanDuty),
+								PerfApplyResult.Failed, "风扇曲线未写入"));
+						}
+					}
+				}
+				else
+				{
+					Logger.WriteLineIfChanged("ec-direct-custom-power",
+						"[perfmode] EC 直连自定义功耗墙：未配置完整，跳过功耗下发，仅切换档位");
+				}
 			}
 			foreach (PerfApplyStep step in readOnlyList)
 			{
@@ -1292,9 +1337,14 @@ internal sealed class PerfModeService
 				{
 					if (mode.IsCustom && !caps.UsesLinkedGpuPower && step.WireKey is "GpuConfigurableTGPTarget" or "GpuDynamicBoost" or "GpuDynamicBoostSwitch")
 						continue;
+					PerfApplyResult skippedResult = mode.IsCustom && !ecCustomPowerConfigured
+						? PerfApplyResult.Stale
+						: ecCustomApplied ? PerfApplyResult.Confirmed : PerfApplyResult.Stale;
+					string skippedDetail = mode.IsCustom && !ecCustomPowerConfigured
+						? "未配置自定义功耗墙，仅切换档位"
+						: ecCustomApplied ? "已按本机配置写入" : "本机未提供该参数的写入通道";
 					ecSkippedSteps.Add(new PerfApplyStepOutcome(step,
-						ecApplied ? PerfApplyResult.Confirmed : PerfApplyResult.Stale,
-						ecApplied ? "已按本机配置写入" : "本机未提供该参数的写入通道"));
+						skippedResult, skippedDetail));
 					continue;
 				}
 				kept.Add(step);
@@ -1341,10 +1391,31 @@ internal sealed class PerfModeService
 			{
 				outcome = outcome with { Steps = outcome.Steps.Concat(ecSkippedSteps).ToArray() };
 			}
+			if (ecLocalOnly && mode.IsCustom && ecCustomPowerConfigured && !ecCustomApplied && outcome != null)
+			{
+				// 自定义功耗墙没写进去就不能算切档成功，否则档位记忆会记成自定义、回读却仍是内置档。
+				List<PerfApplyStepOutcome> failedSteps = new List<PerfApplyStepOutcome>(outcome.Steps.Count);
+				foreach (PerfApplyStepOutcome item in outcome.Steps)
+				{
+					if (item.Step.Kind == PerfApplyStepKind.SwitchBuiltIn && item.Result != PerfApplyResult.Failed)
+					{
+						failedSteps.Add(new PerfApplyStepOutcome(item.Step, PerfApplyResult.Failed, "自定义功耗墙未写入"));
+						continue;
+					}
+					failedSteps.Add(item);
+				}
+				outcome = outcome with { Steps = failedSteps.ToArray() };
+			}
 			if (ecLocalOnly && mode.IsCustom)
 			{
 				// EC 直连：显卡超频与功耗由当前设备通道下发。
-				if (!caps.UsesLinkedGpuPower || outcome.ModeSwitched)
+				bool hasLocalGpuSettings = mode.Settings.GpuOverclockOn.HasValue
+					|| mode.Settings.GpuCoreOffset.HasValue
+					|| mode.Settings.GpuMemoryOffset.HasValue
+					|| mode.Settings.GpuTgp.HasValue
+					|| mode.Settings.GpuDynamicBoost.HasValue
+					|| mode.Settings.GpuDynamicBoostOn.HasValue;
+				if (hasLocalGpuSettings && (!caps.UsesLinkedGpuPower || outcome.ModeSwitched))
 				{
 					var gpuResult = await ApplyEcLocalGpuAsync(mode, ct).ConfigureAwait(false);
 					if (gpuResult != null)

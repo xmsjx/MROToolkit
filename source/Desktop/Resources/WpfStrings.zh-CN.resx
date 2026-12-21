@@ -27,6 +27,9 @@
   <data name="LightingSync" xml:space="preserve">
     <value>同步灯</value>
   </data>
+  <data name="LightCustomColor" xml:space="preserve">
+    <value>自定义</value>
+  </data>
   <data name="PowerOn" xml:space="preserve">
     <value>开启灯光</value>
   </data>
@@ -349,7 +352,7 @@
     <value>本程序按 GPL-3.0 提供，不附任何担保；详见根目录 LICENSE。</value>
   </data>
   <data name="LicensesWindow_Text_2" xml:space="preserve">
-    <value>Copyright (C) 2026 L-Mechrevo contributors；原项目：LiangyuLu-lly/L-Mechrevo；本版维护：xiaohan (xmsjx)。</value>
+    <value>版权所有 (C) 2026 xiaohan (xmsjx)，MROToolkit 作者。</value>
   </data>
   <data name="LicensesWindow_Text_3" xml:space="preserve">
     <value>Zcodeoooo/JiaoLong16Pro-Battery-threshold — 无 LICENSE（协议事实参考）</value>
@@ -364,7 +367,7 @@
     <value>随程序分发</value>
   </data>
   <data name="LicensesWindow_Text_7" xml:space="preserve">
-    <value>G-Helper（含 AMD SMU 层） — GPL-3.0</value>
+    <value>L-Mechrevo-Next — GPL-3.0</value>
   </data>
   <data name="LicensesWindow_Text_8" xml:space="preserve">
     <value>派生自</value>
@@ -954,6 +957,9 @@
   <data name="CalibrationCustomSwitch_Content" xml:space="preserve">
     <value>自定义校色（ICC）</value>
   </data>
+  <data name="CalibrationImportTitle" xml:space="preserve">
+    <value>导入校色文件:</value>
+  </data>
   <data name="ScreenCalibrationSettingsButton_Content" xml:space="preserve">
     <value>高级设置</value>
   </data>
@@ -1223,6 +1229,48 @@
   </data>
   <data name="HotkeySettingsWindow_Text_7" xml:space="preserve">
     <value>已设置：</value>
+  </data>
+  <data name="HotkeySettingsWindow_EnabledStatus" xml:space="preserve">
+    <value>全局热键已启用</value>
+  </data>
+  <data name="HotkeySettingsWindow_DisabledStatus" xml:space="preserve">
+    <value>全局热键已停用</value>
+  </data>
+  <data name="HotkeySettingsWindow_InUseFormat" xml:space="preserve">
+    <value>该组合键已被「{0}」占用</value>
+  </data>
+  <data name="HotkeySettingsWindow_UnavailableFormat" xml:space="preserve">
+    <value>{0} 已被占用或无法注册，请换一个组合键。</value>
+  </data>
+  <data name="HotkeySettingsWindow_SetFormat" xml:space="preserve">
+    <value>已设置：{0} = {1}</value>
+  </data>
+  <data name="HotkeySettingsWindow_UnavailableSuffix" xml:space="preserve">
+    <value>（注册失败）</value>
+  </data>
+  <data name="HotkeyActionSilent" xml:space="preserve">
+    <value>切换到静音模式</value>
+  </data>
+  <data name="HotkeyActionBalanced" xml:space="preserve">
+    <value>切换到平衡模式</value>
+  </data>
+  <data name="HotkeyActionTurbo" xml:space="preserve">
+    <value>切换到狂暴模式</value>
+  </data>
+  <data name="HotkeyActionCustom" xml:space="preserve">
+    <value>切换到自定义模式</value>
+  </data>
+  <data name="HotkeyActionOverlay" xml:space="preserve">
+    <value>悬浮窗</value>
+  </data>
+  <data name="HotkeyActionSettings" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="HotkeyActionShowMain" xml:space="preserve">
+    <value>显示主界面</value>
+  </data>
+  <data name="HotkeyActionFanBoost" xml:space="preserve">
+    <value>开关强冷</value>
   </data>
   <data name="LicensesWindow_xaml_MessageBoxShowthis" xml:space="preserve">
     <value>程序目录下未找到 LICENSES 文件夹。</value>
@@ -3001,21 +3049,21 @@ GCU：{0} · 宝龙达：{1} · 无界：{2}</value>
     <value>恢复默认曲线</value>
   </data>
   <data name="ControlModeTongfangGcu" xml:space="preserve">
-    <value>TongfangGCU</value>
+    <value>GCU 模式</value>
   </data>
   <data name="ControlModeTongfangEc" xml:space="preserve">
-    <value>TongfangEC</value>
+    <value>EC 模式</value>
   </data>
   <data name="ControlModeHint" xml:space="preserve">
-    <value>TongfangGCU 使用兼容官方后台的 GCUBridge/GCUService；TongfangEC 由本地 EC 接管。</value>
+    <value>GCU 模式通过 GCUBridge/GCUService 与官方后台兼容。EC 模式由 MRT 直接接管本地 EC。</value>
   </data>
   <data name="ControlModeSwitchToEcPrompt" xml:space="preserve">
-    <value>切换到 TongfangEC 会停止 GCU 服务。切换完成后需要重启软件，MROToolkit 将自动重启。
+    <value>切换到 EC 模式会停止 GCU 服务。切换完成后需要重启软件，MROToolkit 将自动重启。
 
 继续切换？</value>
   </data>
   <data name="ControlModeSwitchToGcuPrompt" xml:space="preserve">
-    <value>切换到 TongfangGCU 会启动 GCU 服务。切换完成后需要重启软件，MROToolkit 将自动重启。
+    <value>切换到 GCU 模式会启动 GCU 服务。切换完成后需要重启软件，MROToolkit 将自动重启。
 
 继续切换？</value>
   </data>
@@ -3023,15 +3071,294 @@ GCU：{0} · 宝龙达：{1} · 无界：{2}</value>
     <value>当前：{0}</value>
   </data>
   <data name="ControlModeInstallGcuRequired" xml:space="preserve">
-    <value>安装 GCU 服务后可切换到 TongfangGCU。</value>
+    <value>安装 GCU 服务后可切换到 GCU 模式。</value>
   </data>
   <data name="ControlModeImportFinishedHint" xml:space="preserve">
-    <value>导入流程已结束：如提示安装成功，请把上方控制模式切到「TongfangGCU」并重启程序。</value>
+    <value>导入流程已结束：如提示安装成功，请把上方控制模式切到「GCU 模式」并重启程序。</value>
   </data>
   <data name="ControlModeRemovedSuggestion" xml:space="preserve">
-    <value>GCU 已移除，建议切到「TongfangEC」后重启程序</value>
+    <value>GCU 已移除，建议切到「EC 模式」后重启程序</value>
   </data>
   <data name="ControlModeCustomKeyHint" xml:space="preserve">
-    <value>自定义电脑实体性能模式按键：可改绑快捷开关或轮换自定义配置；仅在 TongfangEC 控制模式下生效。</value>
+    <value>可将实体性能模式按键改绑为快捷开关或轮换自定义配置，仅在 EC 模式下生效。</value>
   </data>
+  <data name="SettingsCategoryGeneral" xml:space="preserve"><value>常规</value></data>
+  <data name="SettingsCategoryAppearance" xml:space="preserve"><value>个性化</value></data>
+  <data name="SettingsCategoryKeysTray" xml:space="preserve"><value>按键与托盘</value></data>
+  <data name="SettingsCategoryAdvanced" xml:space="preserve"><value>高级</value></data>
+  <data name="SettingsCategoryUpdates" xml:space="preserve"><value>更新与关于</value></data>
+  <data name="SettingsSoftwareUpdate" xml:space="preserve"><value>软件更新</value></data>
+  <data name="SettingsUpdateAvailable" xml:space="preserve"><value>有新版本可用，点击检查更新查看详情。</value></data>
+  <data name="SettingsMicaTintHint" xml:space="preserve">
+    <value>先开启云母材质背景，强度才会生效</value>
+  </data>
+  <data name="SettingsMicaUnsupported" xml:space="preserve">
+    <value>云母材质背景：当前系统/窗口不支持（需 Win11 22H2+），已回退纯色</value>
+  </data>
+  <data name="SettingsMicaEnabled" xml:space="preserve">
+    <value>云母材质背景：已开启</value>
+  </data>
+  <data name="SettingsMicaDisabled" xml:space="preserve">
+    <value>云母材质背景：已关闭</value>
+  </data>
+  <data name="SettingsMicaStrengthFormat" xml:space="preserve">
+    <value>云母强度：{0}%{1}</value>
+  </data>
+  <data name="SettingsMicaInactiveSuffix" xml:space="preserve">
+    <value>（云母未开启，暂不生效）</value>
+  </data>
+  <data name="SettingsControlModeTitle" xml:space="preserve">
+    <value>控制模式</value>
+  </data>
+  <data name="SettingsImportGcu" xml:space="preserve">
+    <value>导入 GCU 包…</value>
+  </data>
+  <data name="SettingsRemoveGcu" xml:space="preserve">
+    <value>移除 GCU</value>
+  </data>
+  <data name="SettingsPerformanceOnBattery" xml:space="preserve">
+    <value>允许离电使用狂暴/自定义模式</value>
+  </data>
+  <data name="SettingsMicaStrengthHint" xml:space="preserve">
+    <value>云母强度：100 = 云母最强，0 = 完全不透明</value>
+  </data>
+  <data name="SettingsMiniBackground" xml:space="preserve">
+    <value>迷你窗背景</value>
+  </data>
+  <data name="SettingsWideBackground" xml:space="preserve">
+    <value>宽屏背景</value>
+  </data>
+  <data name="SettingsWideBackgroundBlur" xml:space="preserve">
+    <value>宽屏背景模糊</value>
+  </data>
+  <data name="SettingsPerformanceKey" xml:space="preserve">
+    <value>性能模式按键</value>
+  </data>
+  <data name="SettingsButtonAction" xml:space="preserve">
+    <value>按钮功能</value>
+  </data>
+  <data name="SettingsDefaultModeAction" xml:space="preserve">
+    <value>默认：切换性能模式</value>
+  </data>
+  <data name="SettingsQuickSwitch" xml:space="preserve">
+    <value>快捷开关</value>
+  </data>
+  <data name="SettingsLaunchApp" xml:space="preserve">
+    <value>启动应用</value>
+  </data>
+  <data name="SettingsCycleProfiles" xml:space="preserve">
+    <value>轮换自定义配置</value>
+  </data>
+  <data name="SettingsChooseApp" xml:space="preserve">
+    <value>选择…</value>
+  </data>
+  <data name="SettingsOverlayItems" xml:space="preserve">
+    <value>显示项目（逐项可调）</value>
+  </data>
+  <data name="SettingsGpuRow" xml:space="preserve">
+    <value>GPU 行</value>
+  </data>
+  <data name="SettingsFanSpeed" xml:space="preserve">
+    <value>转速</value>
+  </data>
+  <data name="SettingsDutyCycle" xml:space="preserve">
+    <value>占空</value>
+  </data>
+  <data name="SettingsUsage" xml:space="preserve">
+    <value>占用</value>
+  </data>
+  <data name="SettingsVideoMemory" xml:space="preserve">
+    <value>显存</value>
+  </data>
+  <data name="SettingsCpuRow" xml:space="preserve">
+    <value>CPU 行</value>
+  </data>
+  <data name="SettingsMemory" xml:space="preserve">
+    <value>内存</value>
+  </data>
+  <data name="SettingsBatteryRow" xml:space="preserve">
+    <value>电池行</value>
+  </data>
+  <data name="SettingsAutoRestoreBaseline" xml:space="preserve">
+    <value>自动恢复基准</value>
+  </data>
+  <data name="SettingsMaxProcessorFrequency" xml:space="preserve">
+    <value>处理器最大频率</value>
+  </data>
+  <data name="SettingsCaptureBaseline" xml:space="preserve">
+    <value>以当前系统状态重新记录</value>
+  </data>
+  <data name="SettingsClearBaseline" xml:space="preserve">
+    <value>清理基准记忆</value>
+  </data>
+  <data name="SettingsDetectAutomatically" xml:space="preserve">
+    <value>自动判断</value>
+  </data>
+  <data name="SettingsKeyboardWhite" xml:space="preserve">
+    <value>单区白光</value>
+  </data>
+  <data name="SettingsKeyboardSingleRgb" xml:space="preserve">
+    <value>单区 RGB</value>
+  </data>
+  <data name="SettingsKeyboardFourRgb" xml:space="preserve">
+    <value>四区 RGB</value>
+  </data>
+  <data name="SettingsKeyboardPerKeyRgb" xml:space="preserve">
+    <value>单键 RGB</value>
+  </data>
+  <data name="SettingsBaselineRecapturedFormat" xml:space="preserve">
+    <value>已用当前系统状态重记 {0}/4 项基准。</value>
+  </data>
+  <data name="SettingsManualOverrides" xml:space="preserve">
+    <value>手动纠偏</value>
+  </data>
+  <data name="SettingsKeyboardLightingType" xml:space="preserve">
+    <value>键盘灯类型</value>
+  </data>
+  <data name="SettingsSingleLineLayout" xml:space="preserve">
+    <value>单行显示</value>
+  </data>
+  <data name="SettingsBackgroundEfficiencyMode" xml:space="preserve">
+    <value>后台效率模式</value>
+  </data>
+  <data name="SettingsEfficiencyHint" xml:space="preserve">
+    <value>收起到托盘时节能，运行软件风扇曲线或软件灯效时暂停。</value>
+  </data>
+  <data name="SettingsExpandCustomProfiles" xml:space="preserve">
+    <value>展开自定义配置</value>
+  </data>
+  <data name="SettingsCustomRestoreBaseline" xml:space="preserve">
+    <value>自定义恢复基准</value>
+  </data>
+  <data name="SettingsBaselineHint" xml:space="preserve">
+    <value>自定义模式「系统」里改过的选项，切换模式时会先按这里的值恢复，再下发新模式的设置；每项只在第一次要改它时记录一次，之后不再被覆盖。</value>
+  </data>
+  <data name="SettingsBaselineEnabledHint" xml:space="preserve">
+    <value>自动恢复已开启：切模式时先恢复这里的值，再下发新模式的配置。</value>
+  </data>
+  <data name="SettingsBaselineDisabledHint" xml:space="preserve">
+    <value>自动恢复已关闭：切模式只改不恢复（等于旧行为）。要重新启用点「以当前系统状态重新记录」。</value>
+  </data>
+  <data name="SettingsBaselineNotCaptured" xml:space="preserve">
+    <value>—  未记录（第一次要改它时，自动记录当时的系统值）</value>
+  </data>
+  <data name="SettingsBestEfficiency" xml:space="preserve">
+    <value>最佳能效</value>
+  </data>
+  <data name="SettingsBestPerformance" xml:space="preserve">
+    <value>最佳性能</value>
+  </data>
+  <data name="SettingsAcPrefix" xml:space="preserve">
+    <value>插电 </value>
+  </data>
+  <data name="SettingsDcSeparator" xml:space="preserve">
+    <value> · 离电 </value>
+  </data>
+  <data name="SettingsNoLimit" xml:space="preserve">
+    <value>不限制</value>
+  </data>
+  <data name="SettingsRecordedBothUnlimited" xml:space="preserve">
+    <value>（已记录：两项都是不限频）</value>
+  </data>
+  <data name="SettingsRecorded" xml:space="preserve">
+    <value>（已记录）</value>
+  </data>
+  <data name="SettingsBaselineUnavailable" xml:space="preserve">
+    <value>当前系统状态读不到（电源接口无响应），未改动基准。</value>
+  </data>
+  <data name="SettingsStoppingGCUServices" xml:space="preserve">
+    <value>正在停止 GCU 服务…</value>
+  </data>
+  <data name="SettingsStartingGCUServices" xml:space="preserve">
+    <value>正在拉起 GCU 服务…</value>
+  </data>
+  <data name="SettingsControlModeChangedRestarting" xml:space="preserve">
+    <value>控制模式已切换，正在自动重启…</value>
+  </data>
+  <data name="SettingsStartupUpdateChecksEnabled" xml:space="preserve">
+    <value>已启用启动时检查更新</value>
+  </data>
+  <data name="SettingsStartupUpdateChecksDisabled" xml:space="preserve">
+    <value>已关闭启动时检查更新</value>
+  </data>
+  <data name="SettingsLogoLightChannel" xml:space="preserve">
+    <value>Logo 灯通道</value>
+  </data>
+  <data name="SettingsAutoPerDeclaration" xml:space="preserve">
+    <value>自动（按机型声明）</value>
+  </data>
+  <data name="SettingsECLidLogo" xml:space="preserve">
+    <value>EC（A 面 Logo）</value>
+  </data>
+  <data name="SettingsUSBHIDLogo" xml:space="preserve">
+    <value>USB（HID Logo）</value>
+  </data>
+  <data name="SettingsLogoEcHint" xml:space="preserve">
+    <value>强制走 A 面 EC 通道（0x7AB/0x78C/0x7C5）。写入会与键盘背光共用提交位。</value>
+  </data>
+  <data name="SettingsLogoHidHint" xml:space="preserve">
+    <value>强制走 USB HID 通道（需要 USB 7001/7000 Logo）。</value>
+  </data>
+  <data name="SettingsLogoAutoHint" xml:space="preserve">
+    <value>按机型声明与本地证据自动判定；判定为不支持时本通道不发指令。</value>
+  </data>
+  <data name="SettingsLogoChannelPrefix" xml:space="preserve">
+    <value>Logo 灯通道已改为 </value>
+  </data>
+  <data name="SettingsPawnRestartRequired" xml:space="preserve">
+    <value>PawnIO 已安装，重启电脑后生效。</value>
+  </data>
+  <data name="SettingsKeyboardOverridePrefix" xml:space="preserve">
+    <value>键盘灯类型纠偏：</value>
+  </data>
+  <data name="SettingsOverlayLocked" xml:space="preserve">
+    <value>已锁定悬浮窗；可在托盘菜单或设置中解锁</value>
+  </data>
+  <data name="SettingsOverlayUnlocked" xml:space="preserve">
+    <value>悬浮窗已解锁</value>
+  </data>
+  <data name="SettingsAppNotSelected" xml:space="preserve">
+    <value>未选择</value>
+  </data>
+  <data name="SettingsPickPerformanceKeyApp" xml:space="preserve">
+    <value>选择性能模式键要启动的应用</value>
+  </data>
+  <data name="SettingsBaselineReadFailed" xml:space="preserve">
+    <value>读取基准失败：</value>
+  </data>
+  <data name="SettingsBaselineCaptureFailed" xml:space="preserve">
+    <value>重新记录失败：</value>
+  </data>
+  <data name="SettingsSaveFailed" xml:space="preserve">
+    <value>保存失败：</value>
+  </data>
+  <data name="SettingsBaselineCleared" xml:space="preserve">
+    <value>已清理基准记忆（自动恢复开关未变）。</value>
+  </data>
+  <data name="SettingsBaselineClearFailed" xml:space="preserve">
+    <value>清理失败：</value>
+  </data>
+  <data name="SettingsGcuImporting" xml:space="preserve">
+    <value>正在导入…</value>
+  </data>
+  <data name="SettingsGcuImportFailed" xml:space="preserve">
+    <value>导入 GCU 失败：</value>
+  </data>
+  <data name="SettingsGcuRemoveFailed" xml:space="preserve">
+    <value>移除 GCU 失败：</value>
+  </data>
+  <data name="ExternalBatteryCard_Title" xml:space="preserve">
+    <value>外设电量</value>
+  </data>
+  <data name="ExternalBatteryCard_Description" xml:space="preserve">
+    <value>读取已连接蓝牙/HID 键鼠的剩余电量；不支持或读取失败时不显示本卡片。</value>
+  </data>
+  <data name="StartupUpdateCheck" xml:space="preserve">
+    <value>启动时检查更新</value>
+  </data>
+  <data name="Enabled" xml:space="preserve">
+    <value>启用</value>
+  </data>
+  <data name="SettingsOpenUserConfigFolder" xml:space="preserve"><value>打开用户配置目录</value></data>
+  <data name="SettingsOpenUserConfigFolderFailed" xml:space="preserve"><value>打开用户配置目录失败：</value></data>
 </root>

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,6 +18,8 @@ namespace MROToolkit.Desktop;
 public partial class SettingsWindow : Window
 {
     private readonly OriginalStyleWindow _owner;
+    private readonly bool _embedded;
+    private readonly FrameworkElement? _viewRoot;
     private readonly PeripheralsService _peripheralsService = new();
     private bool _peripheralRefreshScheduled;
     private bool _syncing = true;
@@ -28,8 +31,22 @@ public partial class SettingsWindow : Window
     private bool _isolated;
 
     public SettingsWindow(OriginalStyleWindow owner)
+        : this(owner, embedded: false)
+    {
+    }
+
+    internal SettingsWindow(OriginalStyleWindow owner, bool embedded)
     {
         InitializeComponent();
+        _embedded = embedded;
+        _viewRoot = Content as FrameworkElement;
+        if (_embedded && _viewRoot != null)
+        {
+            _viewRoot.Margin = new Thickness(0);
+            _viewRoot.Resources = Resources;
+            Resources = new ResourceDictionary();
+        }
+        SettingsNavigation.SelectedIndex = 0;
         RepositoryLinkText.Text = MROToolkit.Update.UpdateChecker.RepositoryUrl;
         try
         {
@@ -37,8 +54,8 @@ public partial class SettingsWindow : Window
 			// 声明表写死没有该通道的机型（Code 01、无界 X）连卡片都不出现：声明优先于纠偏。
 			bool tongfangMold = owner.IsTongfangFamilyForSettings;
 			CorrectionCard.Visibility = tongfangMold ? Visibility.Visible : Visibility.Collapsed;
-			CorrectionTitle.Text = WpfStrings.L("手动纠偏", "Manual overrides");
-			KeyboardKindTitle.Text = WpfStrings.L("键盘灯类型", "Keyboard lighting type");
+			CorrectionTitle.Text = WpfStrings.SettingsManualOverrides;
+			KeyboardKindTitle.Text = WpfStrings.SettingsKeyboardLightingType;
 			if (!tongfangMold || WpfBackend.CpuLacksIgpuSilicon || !owner.GpuModeSwitchRowAvailable)
 				IgpuModeCard.Visibility = Visibility.Collapsed;
 			if (!tongfangMold || owner.LightbarDeclaredNone)
@@ -68,13 +85,23 @@ public partial class SettingsWindow : Window
         catch
         {
         }
-        MROToolkit.Desktop.Services.WindowWorkAreaPolicy.ClampOnLoaded(this);
+        if (!_embedded)
+        {
+            MROToolkit.Desktop.Services.WindowWorkAreaPolicy.ClampOnLoaded(this);
+        }
         FontFamily = (System.Windows.Media.FontFamily)Application.Current.Resources["AppFontFamily"];
         _owner = owner;
-        Owner = owner;
+        if (!_embedded)
+        {
+            Owner = owner;
+        }
         _owner.BackendReady += OwnerBackendReady;
-        Closed += (_, _) => _owner.BackendReady -= OwnerBackendReady;
-        Closed += (_, _) => OverlayWindow.ItemMaskChanged -= OnOverlayItemMaskChanged;
+        MROToolkit.Update.UpdateChecker.UpdateAvailabilityChanged += OnUpdateAvailabilityChanged;
+        if (!_embedded)
+        {
+            Closed += (_, _) => CleanupSubscriptions();
+        }
+        RefreshUpdateNotice(MROToolkit.Update.UpdateChecker.HasAvailableUpdate);
         try
         {
             LoadState();
@@ -84,19 +111,151 @@ public partial class SettingsWindow : Window
         {
             Status(WpfStrings.SettingsLoadExceptionPrefix + ex.Message);
         }
-        SourceInitialized += (_, _) =>
-  {
-      ApplyDarkTitleBar();
-      RemoveMinMaxButtons();
-  };
-  Loaded += (_, _) =>
-  {
-      LoadCustomButtonAction();
-      RefreshSysSnap();
-      PositionAdjacentToOwner();
-      SchedulePeripheralBatteryRefresh();
-  };
+        if (!_embedded)
+        {
+            SourceInitialized += (_, _) =>
+            {
+                ApplyDarkTitleBar();
+                RemoveMinMaxButtons();
+            };
+            Loaded += (_, _) =>
+            {
+                LoadCustomButtonAction();
+                RefreshSysSnap();
+                PositionAdjacentToOwner();
+                SchedulePeripheralBatteryRefresh();
+            };
+        }
     }
+
+    private bool IsViewVisible => _embedded ? _viewRoot?.IsVisible == true : IsVisible;
+
+    private object ViewResource(object key)
+    {
+        return _viewRoot != null ? _viewRoot.FindResource(key) : FindResource(key);
+    }
+
+    internal void OnEmbeddedActivated()
+    {
+        if (!_embedded)
+        {
+            return;
+        }
+        try
+        {
+            LoadState();
+            LoadOverlayState();
+            SyncBackdropSwitch();
+            HookMicaTintFlush();
+            LoadCustomButtonAction();
+            RefreshSysSnap();
+        }
+        catch (Exception ex)
+        {
+            Status(WpfStrings.SettingsLoadExceptionPrefix + ex.Message);
+        }
+        _peripheralRefreshScheduled = false;
+        SchedulePeripheralBatteryRefresh();
+    }
+
+    internal void DisposeEmbedded()
+    {
+        if (!_embedded)
+        {
+            return;
+        }
+        CleanupSubscriptions();
+    }
+
+    private void CleanupSubscriptions()
+    {
+        _owner.BackendReady -= OwnerBackendReady;
+        OverlayWindow.ItemMaskChanged -= OnOverlayItemMaskChanged;
+        MROToolkit.Update.UpdateChecker.UpdateAvailabilityChanged -= OnUpdateAvailabilityChanged;
+    }
+
+    private Window? DialogOwner()
+    {
+        if (!_embedded)
+        {
+            return this;
+        }
+        if (Application.Current != null)
+        {
+            foreach (Window window in Application.Current.Windows)
+            {
+                if (!ReferenceEquals(window, this) && window.IsVisible && window is MainWindow)
+                {
+                    return window;
+                }
+            }
+            foreach (Window window in Application.Current.Windows)
+            {
+                if (!ReferenceEquals(window, this) && window.IsVisible)
+                {
+                    return window;
+                }
+            }
+        }
+        return _owner.IsVisible ? _owner : null;
+    }
+
+    private MessageBoxResult ShowConfirm(string message, string caption, MessageBoxButton buttons, MessageBoxImage image)
+    {
+        Window? owner = DialogOwner();
+        return owner != null
+            ? MessageBox.Show(owner, message, caption, buttons, image)
+            : MessageBox.Show(message, caption, buttons, image);
+    }
+
+    private MessageBoxResult ShowConfirm(string message, string caption, MessageBoxButton buttons, MessageBoxImage image, MessageBoxResult defaultResult)
+    {
+        Window? owner = DialogOwner();
+        return owner != null
+            ? MessageBox.Show(owner, message, caption, buttons, image, defaultResult)
+            : MessageBox.Show(message, caption, buttons, image, defaultResult);
+    }
+
+    private void ShowOwnedDialog(Window dialog)
+    {
+        if (DialogOwner() is { } owner)
+        {
+            dialog.Owner = owner;
+        }
+        dialog.ShowDialog();
+    }
+
+	private void SettingsNavigation_SelectionChanged(object sender, SelectionChangedEventArgs e)
+	{
+		if (!ReferenceEquals(e.Source, SettingsNavigation)
+			|| SettingsNavigation.SelectedItem is not ListBoxItem selected)
+		{
+			return;
+		}
+		FrameworkElement[] pages = { GeneralPage, AppearancePage, KeysTrayPage, OverlayPage, AdvancedPage, UpdatesPage };
+		for (int index = 0; index < pages.Length; index++)
+		{
+			pages[index].Visibility = index == SettingsNavigation.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+		}
+		SettingsPageTitle.Text = selected.Content as string ?? string.Empty;
+		SettingsScrollViewer.ScrollToTop();
+	}
+
+	private void OnUpdateAvailabilityChanged(bool available)
+	{
+		if (!Dispatcher.CheckAccess())
+		{
+			Dispatcher.BeginInvoke(new Action(() => RefreshUpdateNotice(available)));
+			return;
+		}
+		RefreshUpdateNotice(available);
+	}
+
+	private void RefreshUpdateNotice(bool available)
+	{
+		SettingsUpdateNotice.Visibility = available && !UpdatePolicy.TemporarilyHidden
+			? Visibility.Visible : Visibility.Collapsed;
+	}
 
 	private void KbdKindCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
 	{
@@ -109,7 +268,7 @@ public partial class SettingsWindow : Window
 		MROToolkit.AppConfig.Set("kbd_kind_override", tag);
 		// 立刻重探一次，免得用户改完还得重启才生效。
 		try { WpfBackend.MarkEcKeyboardActive(); } catch { }
-		Status("键盘灯类型纠偏：" + item.Content);
+		Status(WpfStrings.SettingsKeyboardOverridePrefix + item.Content);
 	}
 
     private void OwnerBackendReady()
@@ -147,7 +306,7 @@ public partial class SettingsWindow : Window
             // 旧版 SettingsForm 在界面显示后 Task.Delay(2500) 再调 RefreshPeripheralsBattery，
             // 这里沿用同一延迟，避免和设置页自身的加载/主题/后端刷新抢资源。
             await Task.Delay(2500);
-            if (!IsVisible)
+            if (!IsViewVisible)
             {
                 _peripheralRefreshScheduled = false;
                 return;
@@ -190,7 +349,7 @@ public partial class SettingsWindow : Window
                 TextBlock source = new()
                 {
                     Text = item.Source,
-                    Style = (Style)FindResource("Hint"),
+                    Style = (Style)ViewResource("Hint"),
                     Margin = new Thickness(8, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 };
@@ -250,7 +409,7 @@ public partial class SettingsWindow : Window
             OverlayOpacitySlider.Value = opacity;
             OverlayOpacityText.Text = opacity + "%";
             OverlayLockCheck.IsChecked = _owner?.WideOverlayLocked == true;
-            OverlaySingleLineLabel.Text = WpfStrings.L("单行显示", "Single-line layout");
+            OverlaySingleLineLabel.Text = WpfStrings.SettingsSingleLineLayout;
             OverlaySingleLineCheck.IsChecked = OverlayWindow.ReadSavedSingleLine();
             LoadOverlayItems();
             // 点悬浮窗会改显示项目，设置这里跟着同步勾选。
@@ -452,7 +611,7 @@ public partial class SettingsWindow : Window
     {
         bool locked = OverlayLockCheck.IsChecked == true;
         _owner?.SetOverlayLockedFromSettings(locked);
-        Status(locked ? "悬浮窗已锁定，可在托盘菜单或设置中解锁" : "悬浮窗已解锁");
+		Status(locked ? WpfStrings.SettingsOverlayLocked : WpfStrings.SettingsOverlayUnlocked);
     }
 
     private void OverlayReset_Click(object sender, RoutedEventArgs e)
@@ -469,23 +628,11 @@ public partial class SettingsWindow : Window
         FollowSystemCheck.IsChecked = AppConfig.Is("ui_theme_follow_system");
         StartupCheck.IsChecked = Startup.IsScheduled();
         EfficiencyCard.Visibility = BackgroundEfficiency.Available ? Visibility.Visible : Visibility.Collapsed;
-        EfficiencyTitle.Text = WpfStrings.L("后台效率模式", "Background efficiency mode");
-        EfficiencyHint.Text = WpfStrings.L("收起到托盘时节能，运行软件风扇曲线或软件灯效时暂停。",
-            "Save power in the tray. Pauses for software fan curves and lighting effects.");
+        EfficiencyTitle.Text = WpfStrings.SettingsBackgroundEfficiencyMode;
+        EfficiencyHint.Text = WpfStrings.SettingsEfficiencyHint;
         EfficiencyCheck.IsChecked = BackgroundEfficiency.Enabled;
         WaterCoolingCheck.IsChecked = AppConfig.Is("force_liquid_cooling_menu");
         TraySensorTooltipCheck.IsChecked = _owner.WideTraySensorEnabled;
-        // 分区控光已移到「屏幕」页（亮度下面一行），这里只剩 OD/HDR/FHD 三行。
-        DisplayCard.Visibility = _owner.SupportsLcdOverdrive || _owner.SupportsFhd || _owner.SupportsHdrControl
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        // 开关和它的说明文字一起显示/隐藏，避免开关藏了提示还挂着。
-        OverdriveRow.Visibility = _owner.SupportsLcdOverdrive ? Visibility.Visible : Visibility.Collapsed;
-        OverdriveCheck.IsChecked = _owner.LcdOverdrive;
-        HdrControlRow.Visibility = _owner.SupportsHdrControl ? Visibility.Visible : Visibility.Collapsed;
-        HdrControlCheck.IsChecked = _owner.HdrControlOn;
-        FhdRow.Visibility = _owner.SupportsFhd ? Visibility.Visible : Visibility.Collapsed;
-        FhdButton.Content = _owner.FhdOn ? "UHD" : "FHD";
         AboutVersionText.Text = "MROToolkit " + MROToolkit.Desktop.Services.WpfBackend.ReleaseLabel;
         CheckUpdatesCheck.IsChecked = MROToolkit.Update.UpdateChecker.AutoCheckEnabled;
 
@@ -571,7 +718,7 @@ public partial class SettingsWindow : Window
         _syncing = false;
         if (TrayCustomExpandCheck != null)
         {
-            TrayCustomExpandCheck.Content = WpfStrings.L("展开自定义配置", "Expand custom profiles");
+            TrayCustomExpandCheck.Content = WpfStrings.SettingsExpandCustomProfiles;
             TrayCustomExpandCheck.IsChecked = TrayMenuConfig.ExpandCustom;
         }
         BuildTrayMenuOptions();
@@ -587,7 +734,7 @@ public partial class SettingsWindow : Window
             CheckBox box = new()
             {
                 Content = label,
-                Style = (Style)FindResource("HeaderSwitch"),
+                Style = (Style)ViewResource("HeaderSwitch"),
                 IsChecked = enabled.Contains(key),
                 Tag = key,
                 Margin = new Thickness(0, 0, 14, 8)
@@ -615,19 +762,8 @@ public partial class SettingsWindow : Window
         _syncing = true;
         try
         {
-            var hw = _owner?.CurrentBackend?.Hw ?? MROToolkit.Desktop.Services.WpfBackend.Hw;
-            // NUC/UMI 的实体性能键由各自后端自行处理，不提供同方 EC 按键改绑。
-            bool family = hw?.IsTongfangFamily == true && hw.IsNucUmiFamily != true;
-            if (!family)
-            {
-                try
-                {
-                    family = MROToolkit.Desktop.Services.WpfBackend.IsTongfangFamily
-                        && !MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily;
-                }
-                catch { }
-            }
-            bool eligible = family && MROToolkit.Desktop.Services.WpfBackend.MachineIsWujieSmuApu != true;
+            // 判据在 WpfBackend：同方家族（含 NUC/UMI）都提供改绑，固件没有独立性能键的机型不显示。
+            bool eligible = MROToolkit.Desktop.Services.WpfBackend.PerformanceKeyRebindVisible;
             CustomButtonCard.Visibility = eligible ? Visibility.Visible : Visibility.Collapsed;
             if (!eligible)
             {
@@ -691,13 +827,13 @@ public partial class SettingsWindow : Window
     private void UpdateCustomButtonAppPath()
     {
         string path = AppConfig.GetString("perf_key_app") ?? "";
-        CustomButtonAppPath.Text = string.IsNullOrWhiteSpace(path) ? "未选择" : path;
+        CustomButtonAppPath.Text = string.IsNullOrWhiteSpace(path) ? WpfStrings.SettingsAppNotSelected : path;
         CustomButtonAppPath.ToolTip = string.IsNullOrWhiteSpace(path) ? null : path;
     }
 
     private void CustomButtonChooseApp_Click(object sender, RoutedEventArgs e)
     {
-        if (AppLauncherService.PickAndRemember("选择性能模式按键要启动的应用"))
+        if (AppLauncherService.PickAndRemember(WpfStrings.SettingsPickPerformanceKeyApp))
         {
             UpdateCustomButtonAppPath();
         }
@@ -747,13 +883,11 @@ public partial class SettingsWindow : Window
             }
             if (SysSnapTitle != null)
             {
-                SysSnapTitle.Text = WpfStrings.L("自定义恢复基准", "Custom restore baseline");
+                SysSnapTitle.Text = WpfStrings.SettingsCustomRestoreBaseline;
             }
             if (SysSnapHint != null)
             {
-                SysSnapHint.Text = WpfStrings.L(
-                    "自定义模式「系统」里改过的选项，切换模式时会先按这里的值恢复，再下发新模式的设置；每项只在第一次要改它时记录一次，之后不再被覆盖。",
-                    "Options changed in the custom mode System section are restored to the values below before the new mode is applied. Each field is captured once, the first time it has to change.");
+                SysSnapHint.Text = WpfStrings.SettingsBaselineHint;
             }
             SysSnapPlanText.Text = DescribeSysSnap(MROToolkit.Mode.ModeSystemSnapshot.Field.PowerPlan);
             SysSnapOverlayText.Text = DescribeSysSnap(MROToolkit.Mode.ModeSystemSnapshot.Field.PowerOverlay);
@@ -773,18 +907,16 @@ public partial class SettingsWindow : Window
                 _sysSnapUiRefreshing = false;
             }
             SysSnapStatus.Text = enabled
-                ? WpfStrings.L("自动恢复已开启：切模式时先恢复这里的值，再下发新模式的配置。",
-                    "Auto restore is on: switching modes restores these values before applying the new mode.")
-                : WpfStrings.L("自动恢复已关闭：切模式只改不恢复（等于旧行为）。要重新启用点「以当前系统状态重新记录」。",
-                    "Auto restore is off: switching modes only applies settings. Use \"Capture current system state\" to enable it again.");
-            SysSnapClearButton.Content = WpfStrings.L("清理基准记忆", "Clear captured baseline");
-            SysSnapRecaptureButton.Content = WpfStrings.L("以当前系统状态重新记录", "Capture current system state");
+                ? WpfStrings.SettingsBaselineEnabledHint
+                : WpfStrings.SettingsBaselineDisabledHint;
+            SysSnapClearButton.Content = WpfStrings.SettingsClearBaseline;
+            SysSnapRecaptureButton.Content = WpfStrings.SettingsCaptureBaseline;
         }
         catch (Exception ex)
         {
             if (SysSnapStatus != null)
             {
-                SysSnapStatus.Text = "读取基准失败：" + ex.Message;
+                SysSnapStatus.Text = WpfStrings.SettingsBaselineReadFailed + ex.Message;
             }
         }
     }
@@ -795,9 +927,7 @@ public partial class SettingsWindow : Window
         if (string.IsNullOrWhiteSpace(saved))
         {
             // 从未记录和「记录了 0（不限频）」必须在显示上分开，否则用户以为这里什么都没写。
-            return WpfStrings.L(
-                "—  未记录（第一次要改它时，自动记录当时的系统值）",
-                "—  Not captured yet (captured automatically the first time this field has to change)");
+            return WpfStrings.SettingsBaselineNotCaptured;
         }
         string text = saved;
         bool allUnlimited = false;
@@ -823,9 +953,9 @@ public partial class SettingsWindow : Window
         {
             text = saved switch
             {
-                "0" => WpfStrings.L("最佳能效", "Best efficiency"),
-                "2" => WpfStrings.L("最佳性能", "Best performance"),
-                _ => WpfStrings.L("平衡", "Balanced")
+                "0" => WpfStrings.SettingsBestEfficiency,
+                "2" => WpfStrings.SettingsBestPerformance,
+                _ => WpfStrings.CustomModeWindow_Content_13
             };
         }
         else if (field == MROToolkit.Mode.ModeSystemSnapshot.Field.CpuBoost)
@@ -839,9 +969,9 @@ public partial class SettingsWindow : Window
                 && ac >= 0 && ac < 7
                 && dc >= 0 && dc < 7)
             {
-                text = WpfStrings.L("插电 ", "AC ")
+                text = WpfStrings.SettingsAcPrefix
                     + WpfBackend.CpuBoostModeName(ac)
-                    + WpfStrings.L(" · 离电 ", " · DC ")
+                    + WpfStrings.SettingsDcSeparator
                     + WpfBackend.CpuBoostModeName(dc);
             }
         }
@@ -851,15 +981,15 @@ public partial class SettingsWindow : Window
             string[] parts = saved.Split(',', StringSplitOptions.TrimEntries);
             if (parts.Length == 2)
             {
-                string Show(string v) => (v == "0") ? WpfStrings.L("不限制", "no limit") : (v + " MHz");
+                string Show(string v) => (v == "0") ? WpfStrings.SettingsNoLimit : (v + " MHz");
                 allUnlimited = parts[0] == "0" && parts[1] == "0";
-                text = WpfStrings.L("插电 ", "AC ") + Show(parts[0])
-                    + WpfStrings.L(" · 离电 ", " · DC ") + Show(parts[1]);
+                text = WpfStrings.SettingsAcPrefix + Show(parts[0])
+                    + WpfStrings.SettingsDcSeparator + Show(parts[1]);
             }
         }
         string suffix = allUnlimited
-            ? WpfStrings.L("（已记录：两项都是不限频）", " (recorded: both unlimited)")
-            : WpfStrings.L("（已记录）", " (recorded)");
+            ? WpfStrings.SettingsRecordedBothUnlimited
+            : WpfStrings.SettingsRecorded;
         return text + suffix;
     }
 
@@ -870,14 +1000,12 @@ public partial class SettingsWindow : Window
             int count = MROToolkit.Mode.ModeSystemSnapshot.RecaptureAll();
             RefreshSysSnap();
             SysSnapStatus.Text = count > 0
-                ? WpfStrings.L("已用当前系统状态重记 " + count + "/4 项基准。",
-                    "Recaptured " + count + "/4 baseline fields from the current system state.")
-                : WpfStrings.L("当前系统状态读不到（电源接口无响应），未改动基准。",
-                    "Could not read the current system state (power interfaces did not respond); baseline unchanged.");
+                ? string.Format(WpfStrings.SettingsBaselineRecapturedFormat, count)
+                : WpfStrings.SettingsBaselineUnavailable;
         }
         catch (Exception ex)
         {
-            SysSnapStatus.Text = "重新记录失败：" + ex.Message;
+            SysSnapStatus.Text = WpfStrings.SettingsBaselineCaptureFailed + ex.Message;
         }
     }
 
@@ -895,7 +1023,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            SysSnapStatus.Text = "保存失败：" + ex.Message;
+            SysSnapStatus.Text = WpfStrings.SettingsSaveFailed + ex.Message;
         }
     }
 
@@ -905,11 +1033,25 @@ public partial class SettingsWindow : Window
         {
             MROToolkit.Mode.ModeSystemSnapshot.ClearBaseline();
             RefreshSysSnap();
-            SysSnapStatus.Text = "已清理基准记忆（自动恢复开关未变）。";
+            SysSnapStatus.Text = WpfStrings.SettingsBaselineCleared;
         }
         catch (Exception ex)
         {
-            SysSnapStatus.Text = "清理失败：" + ex.Message;
+            SysSnapStatus.Text = WpfStrings.SettingsBaselineClearFailed + ex.Message;
+        }
+    }
+
+    private void OpenUserConfigFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string folder = MROToolkit.SettingsBackup.RoamingDirectory;
+            Directory.CreateDirectory(folder);
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Status(WpfStrings.SettingsOpenUserConfigFolderFailed + ex.Message);
         }
     }
 
@@ -930,9 +1072,9 @@ public partial class SettingsWindow : Window
         {
             if (GcuActionStatus != null)
             {
-                GcuActionStatus.Text = "正在导入…";
+                GcuActionStatus.Text = WpfStrings.SettingsGcuImporting;
             }
-            using SettingsOwnerWindow owner = new(this);
+            using SettingsOwnerWindow owner = new(DialogOwner() ?? _owner);
             // 手动点「导入 GCU 包」：直接进选包流程，不再多弹一层确认。
             await GcuPackageImport.OfferAsync(owner, askConfirm: false);
             if (GcuActionStatus != null)
@@ -944,7 +1086,7 @@ public partial class SettingsWindow : Window
         {
             if (GcuActionStatus != null)
             {
-                GcuActionStatus.Text = "导入 GCU 失败：" + ex.Message;
+                GcuActionStatus.Text = WpfStrings.SettingsGcuImportFailed + ex.Message;
             }
         }
         finally
@@ -964,7 +1106,7 @@ public partial class SettingsWindow : Window
         }
         try
         {
-            using SettingsOwnerWindow owner = new(this);
+            using SettingsOwnerWindow owner = new(DialogOwner() ?? _owner);
             (bool Ok, string Detail) result = await GcuPackageRemoval.RemoveAsync(owner);
             if (GcuActionStatus != null)
             {
@@ -979,7 +1121,7 @@ public partial class SettingsWindow : Window
         {
             if (GcuActionStatus != null)
             {
-                GcuActionStatus.Text = "移除 GCU 失败：" + ex.Message;
+                GcuActionStatus.Text = WpfStrings.SettingsGcuRemoveFailed + ex.Message;
             }
         }
         finally
@@ -1025,7 +1167,7 @@ public partial class SettingsWindow : Window
             string prompt = ecMode
                 ? WpfStrings.ControlModeSwitchToEcPrompt
                 : WpfStrings.ControlModeSwitchToGcuPrompt;
-            if (MessageBox.Show(this, prompt, WpfStrings.L("控制模式", "Control mode"),
+            if (ShowConfirm(prompt, WpfStrings.SettingsControlModeTitle,
                     MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             {
                 return;
@@ -1042,8 +1184,8 @@ public partial class SettingsWindow : Window
             }
 
             ControlModeStatus.Text = ecMode
-                ? WpfStrings.L("正在停止 GCU 服务…", "Stopping GCU services…")
-                : WpfStrings.L("正在拉起 GCU 服务…", "Starting GCU services…");
+                ? WpfStrings.SettingsStoppingGCUServices
+                : WpfStrings.SettingsStartingGCUServices;
             ControlModeProgress.IsIndeterminate = true;
             ControlModeProgress.Visibility = Visibility.Visible;
 
@@ -1064,7 +1206,7 @@ public partial class SettingsWindow : Window
             _controlModeSwitching = false;
         }
 
-        Status(WpfStrings.L("控制模式已切换，正在自动重启…", "Control mode changed. Restarting…"));
+        Status(WpfStrings.SettingsControlModeChangedRestarting);
         RestartApplicationForControlMode();
     }
 
@@ -1190,10 +1332,9 @@ public partial class SettingsWindow : Window
         }
         AppConfig.Set("language", item.Tag as string ?? "zh-CN");
         AppConfig.Flush();
-        // 立即同步 GCU 悬浮窗语言；LM 自身界面仍按提示重启生效。
+        // 立即同步 GCU 悬浮窗语言；MRT 自身界面仍按提示重启生效。
         _owner.SyncGcuLanguage(item.Tag as string ?? "zh-CN");
-        MessageBoxResult restart = MessageBox.Show(
-            this,
+        MessageBoxResult restart = ShowConfirm(
             WpfStrings.LanguageRestartPrompt,
             WpfStrings.LanguageRestartTitle,
             MessageBoxButton.YesNo,
@@ -1241,7 +1382,7 @@ public partial class SettingsWindow : Window
         bool enabled = CheckUpdatesCheck.IsChecked == true;
         AppConfig.Set("check_updates", enabled ? 1 : 0);
         AppConfig.Flush();
-        Status(enabled ? WpfStrings.L("已启用启动时检查更新", "Startup update checks enabled") : WpfStrings.L("已关闭启动时检查更新", "Startup update checks disabled"));
+        Status(enabled ? WpfStrings.SettingsStartupUpdateChecksEnabled : WpfStrings.SettingsStartupUpdateChecksDisabled);
     }
 
     private void Efficiency_Click(object sender, RoutedEventArgs e)
@@ -1296,7 +1437,7 @@ public partial class SettingsWindow : Window
 
     private void InitLogoChannelChoices()
     {
-        LogoChannelTitle.Text = WpfStrings.L("Logo 灯通道", "Logo light channel");
+        LogoChannelTitle.Text = WpfStrings.SettingsLogoLightChannel;
         int current = AppConfig.Get("logo_channel", 0);
         if (current != 0 && current != 1 && current != 2)
         {
@@ -1307,9 +1448,9 @@ public partial class SettingsWindow : Window
         }
         (string label, int value)[] options = new (string, int)[]
         {
-            (WpfStrings.L("自动（按机型声明）", "Auto (per declaration)"), 0),
-            (WpfStrings.L("EC（A 面 Logo）", "EC (lid logo)"), 2),
-            (WpfStrings.L("USB（HID Logo）", "USB (HID logo)"), 1)
+            (WpfStrings.SettingsAutoPerDeclaration, 0),
+            (WpfStrings.SettingsECLidLogo, 2),
+            (WpfStrings.SettingsUSBHIDLogo, 1)
         };
         _logoChannelOptions = options;
         _logoChannelSyncing = true;
@@ -1335,9 +1476,9 @@ public partial class SettingsWindow : Window
         int current = AppConfig.Get("logo_channel", 0);
         string hint = current switch
         {
-            2 => WpfStrings.L("强制走 A 面 EC 通道（0x7AB/0x78C/0x7C5）。写入会与键盘背光共用提交位。", "Force EC channel (0x7AB/0x78C/0x7C5). Shares the commit bit with keyboard backlight."),
-            1 => WpfStrings.L("强制走 USB HID 通道（需要 USB 7001/7000 Logo）。", "Force USB HID channel (requires USB 7001/7000 logo)."),
-            _ => WpfStrings.L("按机型声明与本地证据自动判定；判定为不支持时本通道不发指令。", "Resolved from declaration and local evidence; no command is sent when unsupported.")
+            2 => WpfStrings.SettingsLogoEcHint,
+            1 => WpfStrings.SettingsLogoHidHint,
+            _ => WpfStrings.SettingsLogoAutoHint
         };
         LogoChannelHint.Text = hint;
     }
@@ -1351,7 +1492,7 @@ public partial class SettingsWindow : Window
         AppConfig.Set("logo_channel", value);
         AppConfig.Flush();
         RefreshLogoChannelHint();
-        Status(WpfStrings.L("Logo 灯通道已改为 ", "Logo channel set to ") + (item.Content?.ToString() ?? value.ToString()));
+        Status(WpfStrings.SettingsLogoChannelPrefix + (item.Content?.ToString() ?? value.ToString()));
     }
 
     private void RefreshBackgroundPathText()
@@ -1601,7 +1742,7 @@ public partial class SettingsWindow : Window
             Status(code switch
             {
                 0 => WpfStrings.PawnInstallDone,
-                3010 => WpfStrings.L("PawnIO 已安装，重启电脑后生效。", "PawnIO installed. Restart Windows to finish."),
+                3010 => WpfStrings.SettingsPawnRestartRequired,
                 _ => WpfStrings.PawnInstallFailed + WpfStrings.PawnInstallReturn + code
             });
             RefreshPawnIO();
@@ -1653,7 +1794,7 @@ public partial class SettingsWindow : Window
         {
             return;
         }
-        if (MessageBox.Show(this, WpfStrings.SettingsWindow_xaml_MessageBoxShowthis, "MROToolkit",
+        if (ShowConfirm(WpfStrings.SettingsWindow_xaml_MessageBoxShowthis, "MROToolkit",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return;
@@ -1669,59 +1810,6 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void HdrControl_Click(object sender, RoutedEventArgs e)
-    {
-        if (_syncing)
-        {
-            return;
-        }
-        _owner.ToggleHdrControl();
-        HdrControlCheck.IsChecked = _owner.HdrControlOn;
-    }
-
-    private void Fhd_Click(object sender, RoutedEventArgs e)
-    {
-        if (_syncing)
-        {
-            return;
-        }
-        _owner.ToggleFhd();
-    }
-
-    private async void Overdrive_Click(object sender, RoutedEventArgs e)
-    {
-        if (_syncing)
-        {
-            return;
-        }
-        bool requested = OverdriveCheck.IsChecked == true;
-        OverdriveCheck.IsEnabled = false;
-        try
-        {
-            bool ok = await _owner.SetLcdOverdriveAsync(requested);
-            if (!ok)
-            {
-                _syncing = true;
-                OverdriveCheck.IsChecked = _owner.LcdOverdrive;
-                _syncing = false;
-                Status(WpfStrings.DisplayResponseToggleFailed);
-            }
-            else
-            {
-                // 记忆归硬件层（GCU/EC 各自下发成功即落盘）⇒ 界面只显示结果，不写配置。
-                Status(requested ? WpfStrings.DisplayResponseOn : WpfStrings.DisplayResponseOff);
-            }
-        }
-        catch (Exception ex)
-        {
-            Status(WpfStrings.DisplayResponseExceptionPrefix + ex.Message);
-        }
-        finally
-        {
-            OverdriveCheck.IsEnabled = true;
-        }
-    }
-
     private void CheckUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (MROToolkit.Desktop.Services.UpdatePolicy.TemporarilyHidden)
@@ -1729,12 +1817,7 @@ public partial class SettingsWindow : Window
             Status(WpfStrings.OnlineUpdateDisabled);
             return;
         }
-        new UpdateWindow { Owner = this }.ShowDialog();
-    }
-
-    private void Hotkeys_Click(object sender, RoutedEventArgs e)
-    {
-        new HotkeySettingsWindow { Owner = this }.ShowDialog();
+        ShowOwnedDialog(new UpdateWindow());
     }
 
     private void TraySensorTooltip_Click(object sender, RoutedEventArgs e)
@@ -1767,7 +1850,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            new FeedbackWindow(_owner) { Owner = this }.ShowDialog();
+            ShowOwnedDialog(new FeedbackWindow(_owner));
         }
         catch (Exception ex)
         {
@@ -1794,7 +1877,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            new LicensesWindow { Owner = this }.ShowDialog();
+            ShowOwnedDialog(new LicensesWindow());
         }
         catch (Exception ex)
         {

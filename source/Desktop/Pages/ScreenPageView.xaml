@@ -56,7 +56,7 @@
                                     </StackPanel>
                                     <CheckBox x:Name="CalibrationStartupSwitch" Grid.Column="2" Content="{x:Static loc:WpfStrings.StartupSwitch_Content}" Style="{StaticResource HeaderSwitch}" Margin="0,0,0,8" VerticalAlignment="Center" />
                                     <TextBlock Grid.Row="1" Text="{x:Static loc:WpfStrings.ScreenPageView_Text_4}" Style="{StaticResource MutedText}" Margin="0,0,0,8" VerticalAlignment="Center" />
-                                    <CheckBox x:Name="CalibrationCustomSwitch" Grid.Column="2" Grid.Row="1" Content="{x:Static loc:WpfStrings.CalibrationCustomSwitch_Content}" Style="{StaticResource HeaderSwitch}" Margin="0,0,0,8" />
+                                    <TextBlock Grid.Column="2" Grid.Row="1" Text="{x:Static loc:WpfStrings.CalibrationImportTitle}" Style="{StaticResource MutedText}" Margin="0,0,0,8" VerticalAlignment="Center" />
                                     <ComboBox x:Name="ScreenCalibrationOptionsCombo" Grid.Row="2" Style="{StaticResource RoundCombo}" Height="34" />
                                     <Grid Grid.Column="2" Grid.Row="2">
                                         <Grid.ColumnDefinitions>

@@ -26,7 +26,7 @@ public partial class CalibrationSettingsWindow : Window
         Loaded += async (_, _) =>
         {
             // 自定义 ICC 存在不代表官方 ICC 已下载；只要没有 factory 文件就尝试一次云端。
-            bool customSelected = AppConfig.Is("calib_custom_on") || AppConfig.Get("calib_mode") == 999;
+            bool customSelected = AppConfig.Get("calib_mode") == 999;
             if (!customSelected && !IccHelper.HasFactoryIccFile() && !_cloudAutoAttempted)
             {
                 _cloudAutoAttempted = true;
@@ -46,16 +46,13 @@ public partial class CalibrationSettingsWindow : Window
             IccHelper.EnsureFactoryIccBound();
             RefreshIccList();
             bool hasCustom = _localIccProfiles.Count > 0;
-            bool customOn = AppConfig.Is("calib_custom_on");
             if (!hasCustom && AppConfig.Get("calib_mode") == 999)
             {
                 AppConfig.Set("calib_mode", 0);
                 AppConfig.Remove("calib_custom_icc");
                 AppConfig.Flush();
             }
-            CustomSwitch.IsChecked = customOn;
-            CustomSwitch.Content = WpfStrings.CustomSwitch_Content;
-            IccCombo.IsEnabled = customOn && hasCustom;
+            IccCombo.IsEnabled = hasCustom;
             ImportButton.IsEnabled = true;
             if (DeleteButton != null) DeleteButton.IsEnabled = _localIccProfiles.Count > 0;
         }
@@ -73,7 +70,6 @@ public partial class CalibrationSettingsWindow : Window
     private async Task TryFetchMissingIccAsync()
     {
         if (IccHelper.HasFactoryIccFile()
-            || AppConfig.Is("calib_custom_on")
             || AppConfig.Get("calib_mode") == 999)
         {
             return;
@@ -112,10 +108,10 @@ public partial class CalibrationSettingsWindow : Window
             _syncing = true;
             try
             {
-                CustomSwitch.IsChecked = false;
+
                 RefreshIccList();
-                IccCombo.IsEnabled = false;
-                ImportButton.IsEnabled = false;
+                IccCombo.IsEnabled = _localIccProfiles.Count > 0;
+                ImportButton.IsEnabled = true;
             }
             finally
             {
@@ -209,47 +205,6 @@ public partial class CalibrationSettingsWindow : Window
         AppConfig.Flush();
     }
 
-    private async void CustomSwitch_Click(object sender, RoutedEventArgs e)
-    {
-        if (_syncing)
-        {
-            return;
-        }
-        bool on = CustomSwitch.IsChecked == true;
-        AppConfig.Set("calib_custom_on", on ? 1 : 0);
-        if (on)
-        {
-            _syncing = true;
-            try
-            {
-                RefreshIccList();
-            }
-            finally
-            {
-                _syncing = false;
-            }
-        }
-        // 开关必须绑定当前下拉选中的 ICC，否则只改开关不会关联文件。
-        if (on && IccCombo.SelectedItem is string selected
-            && _iccLabelToFile.TryGetValue(selected, out string? selectedFile))
-        {
-            AppConfig.Set("calib_custom_icc", selectedFile);
-        }
-        // 自定义必须和主界面的 calib_mode=999 同步，否则主界面会按原生校色模式 0 下发而失败。
-        AppConfig.Set("calib_mode", on ? 999 : 0);
-        AppConfig.Flush();
-        IccCombo.IsEnabled = on && _localIccProfiles.Count > 0;
-        ImportButton.IsEnabled = true;
-        if (!on)
-        {
-            // 关掉自定义＝回到「默认校色」并重新关联：不能留下“校色开着却什么都没挂”的状态。
-            await System.Threading.Tasks.Task.Run(() => IccHelper.ClearAllIcc());
-            ReapplyDefaultCalibration();
-        }
-        // 开关一变，档位列表与选中项必须马上跟新状态：关掉自定义就回到默认校色。
-        (Owner as OriginalStyleWindow)?.NotifyCustomCalibrationChanged();
-    }
-
     /// <summary>关掉自定义校色后，把系统关联切回默认校色文件（没有可用文件时提示去云端获取）。</summary>
     private void ReapplyDefaultCalibration()
     {
@@ -290,7 +245,7 @@ public partial class CalibrationSettingsWindow : Window
         }
     }
 
-    private void IccCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    private async void IccCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (_syncing || IccCombo.SelectedItem is not string name)
         {
@@ -312,7 +267,7 @@ public partial class CalibrationSettingsWindow : Window
                 AppConfig.Set("calib_custom_on", 0);
                 AppConfig.Set("calib_mode", 0);
                 AppConfig.Flush();
-                System.Threading.Tasks.Task.Run(IccHelper.ClearAllIcc);
+                await System.Threading.Tasks.Task.Run(IccHelper.ClearAllIcc);
             }
             return;
         }
@@ -332,6 +287,16 @@ public partial class CalibrationSettingsWindow : Window
         AppConfig.Set("calib_custom_on", 1);
         AppConfig.Set("calib_mode", 999);
         AppConfig.Flush();
+        if (AppConfig.Is("calib_enabled") && !string.IsNullOrWhiteSpace(selectedFile))
+        {
+            string path = Path.Combine(IccHelper.CustomIccDir, selectedFile);
+            if (!File.Exists(path) || !await Task.Run(() => IccHelper.ApplyIcc(path)))
+            {
+                CloudStatusText.Text = WpfStrings.L("校色文件已选择，但屏幕应用失败。", "The profile was selected, but applying it to the display failed.");
+                return;
+            }
+            CloudStatusText.Text = WpfStrings.L("已应用校色文件：" + selectedFile, "Applied display profile: " + selectedFile);
+        }
         (Owner as OriginalStyleWindow)?.NotifyCustomCalibrationChanged();
     }
 
@@ -353,9 +318,9 @@ public partial class CalibrationSettingsWindow : Window
             AppConfig.Set("calib_custom_on", 0);
             AppConfig.Set("calib_mode", 0);
             AppConfig.Flush();
-            CustomSwitch.IsChecked = false;
-            IccCombo.IsEnabled = false;
-            ImportButton.IsEnabled = false;
+
+            IccCombo.IsEnabled = _localIccProfiles.Count > 0;
+            ImportButton.IsEnabled = true;
             RefreshIccList();
             // 当前设备复用和云端下载要分开说，否则标题写着“云端获取”、正文列一堆当前设备文件名，看着像云端塞了一堆文件。
             string importedList;
@@ -411,7 +376,7 @@ public partial class CalibrationSettingsWindow : Window
         }
     }
 
-    private void ImportButton_Click(object sender, RoutedEventArgs e)
+    private async void ImportButton_Click(object sender, RoutedEventArgs e)
     {
         OpenFileDialog dialog = new OpenFileDialog
         {
@@ -440,6 +405,14 @@ public partial class CalibrationSettingsWindow : Window
             if (index >= 0)
             {
                 IccCombo.SelectedIndex = index;
+            }
+            if (AppConfig.Is("calib_enabled"))
+            {
+                string path = Path.Combine(IccHelper.CustomIccDir, imported);
+                if (!await Task.Run(() => IccHelper.ApplyIcc(path)))
+                {
+                    CloudStatusText.Text = WpfStrings.L("文件已导入，但屏幕应用失败。", "The profile was imported, but applying it to the display failed.");
+                }
             }
         }
         finally

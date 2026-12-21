@@ -207,16 +207,18 @@ public class TongfangControlModeTests
     }
 
     [Theory]
-    [InlineData(0x10, 0x40, false, -1, 3)]
-    [InlineData(0x11, 0x40, false, -1, 3)]
-    [InlineData(0x12, 0x40, false, -1, 3)]
-    [InlineData(0x02, 0x40, false, -1, 0)]
-    [InlineData(0x01, 0x40, false, -1, 1)]
-    [InlineData(0x03, 0x40, false, -1, 2)]
-    [InlineData(0x00, 0x41, false, -1, 3)]
-    public void NucVisualModeKeepsCustomWhenAbGateBitIsSet(int raw, int custom, bool selfCustom, int selfFanMode, int expected)
+    [InlineData(0x10, false, -1, 3)]
+    [InlineData(0x11, false, -1, 3)]
+    [InlineData(0x12, false, -1, 3)]
+    [InlineData(0x02, false, -1, 0)]
+    [InlineData(0x01, false, -1, 1)]
+    [InlineData(0x03, false, -1, 2)]
+    [InlineData(0x00, false, -1, 0)]
+    // 本次下发自定义且 0x7AB 没被改走 ⇒ 仍按自定义显示。
+    [InlineData(0x01, true, 1, 3)]
+    public void NucVisualModeKeepsCustomWhenGateBitOrSelfCustom(int raw, bool selfCustom, int selfFanMode, int expected)
     {
-        Assert.Equal(expected, NucPerformanceMode.DecodeVisualMode(raw, custom, selfCustom, selfFanMode));
+        Assert.Equal(expected, NucPerformanceMode.DecodeVisualMode(raw, selfCustom, selfFanMode));
     }
 
     [Theory]
@@ -252,5 +254,18 @@ public class TongfangControlModeTests
     public void NucVisualModeMapsToOperatingMode(int visualMode, int expected)
     {
         Assert.Equal(expected, NucPerformanceMode.ToOperatingMode(visualMode));
+    }
+
+    [Theory]
+    [InlineData(true, false, false, 0x08, true)]   // 无狂暴档：NUC 专用路径
+    [InlineData(true, false, false, 0x0A, false)]  // 0x49F bit1=1：有狂暴档，走通用 EC
+    [InlineData(true, false, true, 0x08, false)]   // 能力位已上报有狂暴档
+    [InlineData(true, true, true, 0x0A, true)]     // LAPKC 版号固定走专用路径
+    [InlineData(false, false, true, 0x0A, false)]  // 非 NUC/UMI 不走专用路径
+    public void NucPerformancePathOnlyUsesDedicatedControlWithoutFirmwareTurbo(
+        bool nucUmiFamily, bool nucX15, bool capabilityTurbo, int powerInputRaw, bool expected)
+    {
+        Assert.Equal(expected,
+            NucPerformanceMode.UsesDedicatedControl(nucUmiFamily, nucX15, capabilityTurbo, powerInputRaw));
     }
 }

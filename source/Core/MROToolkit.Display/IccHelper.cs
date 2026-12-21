@@ -460,6 +460,18 @@ public static class IccHelper
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool EnumDisplayDevices(string display, uint index, ref MonitorInfo monitor, uint flags);
 
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateDCW(string? driver, string device, string? port, IntPtr devMode);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetICMProfileW(IntPtr hdc, string fileName);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern bool SetDeviceGammaRamp(IntPtr hdc, ushort[] ramp);
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct MonitorInfo
     {
@@ -501,12 +513,78 @@ public static class IccHelper
         WcsSetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, device, IccType, StandardSubtype, 0, name)
         && string.Equals(DefaultProfile(device), name, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 把配置文件同时压到 GDI 设备上下文：设 ICM，并把配置里的 vcgt 推到硬件 gamma LUT。
+    /// 这样切完立即生效，不必等应用重启或重新登录；没有 vcgt 段的配置文件只设 ICM。
+    /// </summary>
+    private static void ApplyToDisplayDevice(string profilePath)
+    {
+        string? display = ScreenNative.FindLaptopScreen(log: false);
+        if (string.IsNullOrEmpty(display))
+        {
+            Logger.WriteLine("ICC 即时应用跳过：找不到显示设备名");
+            return;
+        }
+        IntPtr hdc = CreateDCW(null, display, null, IntPtr.Zero);
+        if (hdc == IntPtr.Zero)
+        {
+            Logger.WriteLine("ICC 即时应用跳过：CreateDC 失败 err=" + Marshal.GetLastWin32Error());
+            return;
+        }
+        try
+        {
+            if (!SetICMProfileW(hdc, profilePath))
+            {
+                Logger.WriteLine("ICC GDI 关联未确认 err=" + Marshal.GetLastWin32Error());
+            }
+            ushort[]? ramp = IccGammaRamp.TryRead(profilePath);
+            if (ramp != null && !SetDeviceGammaRamp(hdc, ramp))
+            {
+                Logger.WriteLine("ICC gamma 推送未确认 err=" + Marshal.GetLastWin32Error());
+            }
+        }
+        finally
+        {
+            DeleteDC(hdc);
+        }
+    }
+
+    /// <summary>取消校色时把 LUT 推回上一个配置或线性曲线。</summary>
+    private static void RestoreDisplayRamp(string? profileName)
+    {
+        string? display = ScreenNative.FindLaptopScreen(log: false);
+        if (string.IsNullOrEmpty(display)) return;
+        IntPtr hdc = CreateDCW(null, display, null, IntPtr.Zero);
+        if (hdc == IntPtr.Zero) return;
+        try
+        {
+            string? path = string.IsNullOrEmpty(profileName) ? null : Path.Combine(SpoolColorDir, profileName);
+            ushort[] ramp = (path != null && File.Exists(path) ? IccGammaRamp.TryRead(path) : null)
+                ?? IccGammaRamp.Linear();
+            if (path != null && File.Exists(path)) SetICMProfileW(hdc, path);
+            SetDeviceGammaRamp(hdc, ramp);
+        }
+        finally
+        {
+            DeleteDC(hdc);
+        }
+    }
+
     private static bool ApplyIccCore(string profilePath)
     {
         lock (ProfileLock)
         {
             string? device = MonitorName();
-            if (string.IsNullOrEmpty(device) || !File.Exists(profilePath)) return false;
+            if (string.IsNullOrEmpty(device))
+            {
+                Logger.WriteLine("ICC 应用失败：找不到内屏设备");
+                return false;
+            }
+            if (!File.Exists(profilePath))
+            {
+                Logger.WriteLine("ICC 应用失败：配置文件不存在 " + profilePath);
+                return false;
+            }
             string name = Path.GetFileName(profilePath);
             string installed = Path.Combine(SpoolColorDir, name);
             if (File.Exists(installed) && !File.ReadAllBytes(installed).SequenceEqual(File.ReadAllBytes(profilePath)))
@@ -514,13 +592,25 @@ public static class IccHelper
                 Logger.WriteLine("ICC 同名配置内容冲突，请重命名后导入：" + name);
                 return false;
             }
-            if (!File.Exists(installed) && !InstallColorProfileW(null, profilePath)) return false;
-            if (!WcsGetUsePerUserProfiles(device, DisplayClass, out bool perUser)) return false;
+            if (!File.Exists(installed) && !InstallColorProfileW(null, profilePath))
+            {
+                Logger.WriteLine("ICC 应用失败：安装配置文件失败 Win32=" + Marshal.GetLastWin32Error());
+                return false;
+            }
+            if (!WcsGetUsePerUserProfiles(device, DisplayClass, out bool perUser))
+            {
+                Logger.WriteLine("ICC 应用失败：读取按用户配置开关失败 Win32=" + Marshal.GetLastWin32Error());
+                return false;
+            }
             string? previous = DefaultProfile(device);
             string? owned = AppConfig.GetString("calib_wcs_active");
             bool continuing = owned != null && device == AppConfig.GetString("calib_wcs_device")
                 && string.Equals(previous, owned, StringComparison.OrdinalIgnoreCase) && perUser;
-            if (!perUser && !WcsSetUsePerUserProfiles(device, DisplayClass, true)) return false;
+            if (!perUser && !WcsSetUsePerUserProfiles(device, DisplayClass, true))
+            {
+                Logger.WriteLine("ICC 应用失败：启用按用户配置失败 Win32=" + Marshal.GetLastWin32Error());
+                return false;
+            }
             bool alreadyDefault = string.Equals(previous, name, StringComparison.OrdinalIgnoreCase);
             bool associated = !alreadyDefault && WcsAssociateColorProfileWithDevice(1, name, device);
             if (!SetProfile(device, name))
@@ -541,6 +631,7 @@ public static class IccHelper
             AppConfig.Set("calib_applied_icc", name);
             AppConfig.Flush();
             Logger.WriteLine("ICC 默认配置已确认：" + device + " " + name);
+            ApplyToDisplayDevice(installed);
             return true;
         }
     }
@@ -567,6 +658,7 @@ public static class IccHelper
                     if (active != null && !AppConfig.Is("calib_wcs_per_user")
                         && !WcsSetUsePerUserProfiles(device, DisplayClass, false)) return;
                 }
+                RestoreDisplayRamp(AppConfig.GetString("calib_wcs_previous"));
                 AppConfig.Remove("calib_wcs_active");
                 AppConfig.Remove("calib_applied_icc");
                 AppConfig.Flush();

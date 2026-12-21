@@ -414,6 +414,11 @@ internal static class EcPortIo
 	internal static bool TryWriteByte(int address, int value)
 	{
 		if (MROToolkit.Helpers.OfficialConsoleIsolation.EcReadOnly) return false;
+		if (EcWriteGuard.Blocks(address))
+		{
+			EcWriteGuard.Report(address, value);
+			return false;
+		}
 		lock (Gate)
 		{
 			if (_poisoned)

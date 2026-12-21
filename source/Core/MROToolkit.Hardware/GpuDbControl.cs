@@ -211,6 +211,11 @@ internal static class GpuDbControl
 
 	private static bool WriteVerified(nint handle, int address, int value)
 	{
+		if (EcWriteGuard.Blocks(address))
+		{
+			EcWriteGuard.Report(address, value);
+			return false;
+		}
 		nint inBuf = Marshal.AllocHGlobal(8);
 		nint outBuf = Marshal.AllocHGlobal(16);
 		try

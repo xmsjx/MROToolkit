@@ -1,104 +1,98 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
-using MROToolkit;
-
 using MROToolkit.Desktop.Resources;
+
 namespace MROToolkit.Desktop;
 
-/// <summary>全局热键配置窗口。</summary>
-internal sealed class HotkeySettingsWindow : Window
+/// <summary>设置页内的全局热键配置区。</summary>
+public sealed class HotkeySettingsView : UserControl
 {
     private readonly CheckBox _enabled;
     private readonly TextBlock _status;
     private readonly Dictionary<int, TextBlock> _valueTexts = new();
-    private readonly Dictionary<int, Button> _recordButtons = new();
     private int _capturingId;
+    private Window? _hostWindow;
 
-    internal HotkeySettingsWindow()
+    public HotkeySettingsView()
     {
-        Title = WpfStrings.HotkeySettingsWindow_Title;
-        Width = 560;
-        Height = 520;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = (Brush)Application.Current.Resources["WindowBgBrush"];
-        Foreground = (Brush)Application.Current.Resources["TextBrush"];
-        FontFamily = (FontFamily)Application.Current.Resources["AppFontFamily"];
+        StackPanel root = new();
 
-        Grid root = new() { Margin = new Thickness(18) };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        StackPanel header = new();
-        header.Children.Add(new TextBlock { Text = WpfStrings.HotkeySettingsWindow_Title, FontSize = 18, FontWeight = FontWeights.Bold });
+        Grid enableRow = new() { Margin = new Thickness(0, 0, 0, 8) };
+        enableRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        enableRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        TextBlock enableLabel = new()
+        {
+            Text = WpfStrings.HotkeySettingsWindow_Content,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
         _enabled = new CheckBox
         {
-            Content = WpfStrings.HotkeySettingsWindow_Content,
             IsChecked = AppConfig.Get("hotkey_enabled", 1) != 0,
-            Margin = new Thickness(0, 10, 0, 0),
-            Style = (Style)Application.Current.Resources["HeaderSwitch"]
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
         };
-        header.Children.Add(_enabled);
+        _enabled.SetResourceReference(StyleProperty, "HeaderSwitch");
+        AutomationProperties.SetName(_enabled, WpfStrings.HotkeySettingsWindow_Content);
+        _enabled.Click += (_, _) => ToggleEnabled();
+        enableRow.Children.Add(enableLabel);
+        Grid.SetColumn(_enabled, 1);
+        enableRow.Children.Add(_enabled);
+        root.Children.Add(enableRow);
+
         _status = new TextBlock
         {
             Text = WpfStrings.HotkeySettingsWindow_Text,
-            Style = (Style)Application.Current.Resources["MutedText"],
-            Margin = new Thickness(0, 6, 0, 8),
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10)
         };
-        _enabled.Click += (_, _) =>
-        {
-            AppConfig.Set("hotkey_enabled", _enabled.IsChecked == true ? 1 : 0);
-            AppConfig.Flush();
-            HotkeyService.Current?.Reload();
-            _capturingId = 0;
-            RefreshValues();
-            _status.Text = _enabled.IsChecked == true ? WpfStrings.L("全局热键已启用", "Global hotkeys enabled") : WpfStrings.L("全局热键已停用", "Global hotkeys disabled");
-        };
-        header.Children.Add(_status);
-        Grid.SetRow(header, 0);
-        root.Children.Add(header);
+        _status.SetResourceReference(StyleProperty, "Hint");
+        root.Children.Add(_status);
 
-        StackPanel list = new();
         foreach (HotkeyService.HotkeyAction action in HotkeyService.Actions)
         {
             Grid row = new() { Margin = new Thickness(0, 0, 0, 8) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.Children.Add(new TextBlock { Text = action.Label, VerticalAlignment = VerticalAlignment.Center });
+
+            row.Children.Add(new TextBlock
+            {
+                Text = action.Label,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 8, 0)
+            });
+
             TextBlock value = new()
             {
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 8, 0)
+                Margin = new Thickness(0, 0, 8, 0)
             };
-            (uint mods, uint key) = HotkeyService.GetGesture(action);
-            value.Text = HotkeyService.Describe(mods, key);
             Grid.SetColumn(value, 1);
             row.Children.Add(value);
             _valueTexts[action.Id] = value;
+
             Button record = new()
             {
                 Content = WpfStrings.HotkeySettingsWindow_Content_2,
-                Style = (Style)Application.Current.Resources["FlatButton"],
                 Tag = action.Id
             };
+            record.SetResourceReference(StyleProperty, "FlatButton");
             record.Click += (_, _) => BeginCapture(action.Id);
             Grid.SetColumn(record, 2);
             row.Children.Add(record);
-            _recordButtons[action.Id] = record;
-            list.Children.Add(row);
+            root.Children.Add(row);
         }
-        ScrollViewer scroll = new() { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        Grid.SetRow(scroll, 1);
-        root.Children.Add(scroll);
 
-        StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
-        Button reset = new() { Content = WpfStrings.HotkeySettingsWindow_Content_3, Style = (Style)Application.Current.Resources["FlatButton"], Margin = new Thickness(0, 0, 8, 0) };
+        StackPanel buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        Button reset = new() { Content = WpfStrings.HotkeySettingsWindow_Content_3 };
+        reset.SetResourceReference(StyleProperty, "FlatButton");
         reset.Click += (_, _) =>
         {
             _capturingId = 0;
@@ -108,28 +102,63 @@ internal sealed class HotkeySettingsWindow : Window
             _status.Text = WpfStrings.HotkeySettingsWindow_Text_2;
         };
         buttons.Children.Add(reset);
-        Button close = new() { Content = WpfStrings.HotkeySettingsWindow_Content_4, Style = (Style)Application.Current.Resources["FlatButton"] };
-        close.Click += (_, _) => Close();
-        buttons.Children.Add(close);
-        Grid.SetRow(buttons, 2);
         root.Children.Add(buttons);
 
         Content = root;
-        PreviewKeyDown += OnPreviewKeyDown;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
         RefreshValues();
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _hostWindow = Window.GetWindow(this);
+        if (_hostWindow != null)
+        {
+            _hostWindow.PreviewKeyDown -= OnPreviewKeyDown;
+            _hostWindow.PreviewKeyDown += OnPreviewKeyDown;
+        }
         if (HotkeyService.Current is { } service)
         {
             service.Capture = CaptureRegistered;
-            Closed += (_, _) => service.Capture = null;
         }
+        RefreshValues();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (_hostWindow != null)
+        {
+            _hostWindow.PreviewKeyDown -= OnPreviewKeyDown;
+        }
+        _hostWindow = null;
+        _capturingId = 0;
+        if (HotkeyService.Current is { } service)
+        {
+            service.Capture = null;
+        }
+    }
+
+    private void ToggleEnabled()
+    {
+        bool enabled = _enabled.IsChecked == true;
+        AppConfig.Set("hotkey_enabled", enabled ? 1 : 0);
+        AppConfig.Flush();
+        HotkeyService.Current?.Reload();
+        _capturingId = 0;
+        RefreshValues();
+        _status.Text = enabled ? WpfStrings.HotkeySettingsWindow_EnabledStatus : WpfStrings.HotkeySettingsWindow_DisabledStatus;
     }
 
     private bool CaptureRegistered(int id)
     {
-        if (!IsActive || _capturingId == 0) return false;
-        var bound = Array.Find(HotkeyService.Actions, action => action.Id == id);
-        var gesture = HotkeyService.GetGesture(bound);
-        SaveCapture(gesture.Modifiers, gesture.Key);
+        if (_hostWindow?.IsActive != true || _capturingId == 0)
+        {
+            return false;
+        }
+        HotkeyService.HotkeyAction bound = Array.Find(HotkeyService.Actions, action => action.Id == id);
+        (uint modifiers, uint key) = HotkeyService.GetGesture(bound);
+        SaveCapture(modifiers, key);
         return true;
     }
 
@@ -184,20 +213,19 @@ internal sealed class HotkeySettingsWindow : Window
             (uint otherMods, uint otherKey) = HotkeyService.GetGesture(other);
             if (otherMods == modifiers && otherKey == vk)
             {
-                _status.Text = WpfStrings.HotkeySettingsWindow_Text_6 + other.Label + WpfStrings.L("」占用", " is already in use");
+                _status.Text = string.Format(WpfStrings.HotkeySettingsWindow_InUseFormat, other.Label);
                 return;
             }
         }
         HotkeyService.HotkeyAction action = Array.Find(HotkeyService.Actions, a => a.Id == _capturingId);
         if (HotkeyService.Current?.TrySetGesture(action, modifiers, vk) != true)
         {
-            _status.Text = HotkeyService.Describe(modifiers, vk) + WpfStrings.L(
-                " 已被占用或无法注册，请换一个组合键。", " is unavailable. Try another shortcut.");
+            _status.Text = string.Format(WpfStrings.HotkeySettingsWindow_UnavailableFormat, HotkeyService.Describe(modifiers, vk));
             RefreshValues();
             return;
         }
         RefreshValues();
-        _status.Text = WpfStrings.HotkeySettingsWindow_Text_7 + action.Label + " = " + HotkeyService.Describe(modifiers, vk);
+        _status.Text = string.Format(WpfStrings.HotkeySettingsWindow_SetFormat, action.Label, HotkeyService.Describe(modifiers, vk));
         _capturingId = 0;
     }
 
@@ -210,7 +238,9 @@ internal sealed class HotkeySettingsWindow : Window
             {
                 text.Text = HotkeyService.Describe(mods, key);
                 if (HotkeyService.Current?.Unavailable(action.Id) == true)
-                    text.Text += WpfStrings.L("（注册失败）", " (unavailable)");
+                {
+                    text.Text += WpfStrings.HotkeySettingsWindow_UnavailableSuffix;
+                }
             }
         }
     }

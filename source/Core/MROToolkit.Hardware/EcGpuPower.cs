@@ -259,10 +259,14 @@ internal static class EcGpuPower
     private const int AddrClamp = 0x751;
     private const int AddrTrigger = 0x767;
     private const int AddrCtgpReadback = 0x788;
+    private const int AddrDbMaxCopy = 0x7D5;
 
+    /// <summary>
+    /// 30 系语义的 EC 显卡功耗通道：同方通用 30 与 30 系 NUC/UMI 共用同一套寄存器，
+    /// 档位字节与风扇映射仍按各自差异处理。
+    /// </summary>
     internal static bool UsesLinkedPower(MechrevoHw? hw) =>
-        hw?.IsGenericTongfang30 == true
-        && hw.DgpuGeneration == MROToolkit.Gpu.DgpuGenerationKind.Gen30
+        hw?.IsTongfang30Firmware == true
         && (TongfangControlModeService.IsEcMode || hw.SupportsSharedModeProfiles);
 
     internal static bool TryGetLinkedPowerRange(MechrevoHw? hw, out GpuPowerBudget budget)
@@ -293,6 +297,48 @@ internal static class EcGpuPower
     private static bool LatchCustomPower() => AcpiDriverEc.TryReadByte(AddrTrigger, out byte trigger)
         && AcpiDriverEc.TryWriteByte(AddrTrigger, (trigger & 0x10) | 0x20);
 
+    /// <summary>0x788 与 0x744 需保持同值；部分固件自己会镜像，这里只在两者不一致时补写。</summary>
+    private static void SyncCtgpMirror(int offset)
+    {
+        if (!AcpiDriverEc.TryReadByte(AddrCtgpReadback, out byte current) || current == offset)
+        {
+            return;
+        }
+        AcpiDriverEc.TryWriteByte(AddrCtgpReadback, (byte)offset);
+    }
+
+    /// <summary>0x7D5 是 0x746 的第二份副本；原值 0xFF 视为未使用，保持不动。</summary>
+    private static void SyncDbMaxCopy(int dbWatts)
+    {
+        if (!AcpiDriverEc.TryReadByte(AddrDbMaxCopy, out byte current) || current == 0xFF || current == dbWatts)
+        {
+            return;
+        }
+        AcpiDriverEc.TryWriteByte(AddrDbMaxCopy, (byte)dbWatts);
+    }
+
+    /// <summary>
+    /// 极致狂暴：把可配置 TGP 拉到本机上限，动态加速额度归零，让 GPU 常驻最高功耗。
+    /// 本机没有 30 系功耗通道时视为不适用，不影响档位切换本身。
+    /// </summary>
+    internal static bool TryApplyMaxCtgp(MechrevoHw? hw, out string detail)
+    {
+        detail = "";
+        if (!UsesLinkedPower(hw))
+        {
+            detail = "本机没有 GPU 功耗通道";
+            return true;
+        }
+        if (!TryGetLinkedPowerRange(hw!, out GpuPowerBudget budget))
+        {
+            detail = "读不到 GPU 功耗范围";
+            return false;
+        }
+        bool ok = TryApplyLinkedPower(hw!, budget.MaxWatts, 0, dbOn: false, out string powerDetail);
+        detail = "CTGP=" + budget.MaxWatts + "W（上限）· " + powerDetail;
+        return ok;
+    }
+
     internal static bool TryApplyLinkedPower(MechrevoHw hw, int? gpuWatts, int? dbWatts, bool dbOn, out string detail)
     {
         detail = "无法读取 30 系 GPU 功耗范围";
@@ -302,7 +348,7 @@ internal static class EcGpuPower
         var (targetGpu, targetDb) = budget.Resolve(gpuWatts, dbWatts, dbOn);
         int offset = targetGpu - budget.BaseWatts;
 
-        int[] registers = { AddrDbCtrl, AddrTgpOffset, AddrDbFlag, AddrDbWatts, AddrClamp };
+        int[] registers = { AddrDbCtrl, AddrTgpOffset, AddrDbFlag, AddrDbWatts, AddrClamp, AddrCtgpReadback, AddrDbMaxCopy };
         if (!AcpiDriverEc.TryReadMany(registers, out byte[] old))
         {
             detail = "无法读取当前 GPU 功耗配置";
@@ -312,6 +358,7 @@ internal static class EcGpuPower
         int control = old[0] & ~7;
         int finalControl = control | (targetDb > 0 ? 7 : 5);
         int flag = targetDb > 0 || offset == 0 ? 0xFF : 0;
+        bool hasTrigger = AcpiDriverEc.TryReadByte(AddrTrigger, out byte oldTrigger);
         // 先清 DB，再锁存固定额度，最后按剩余额度启用 DB。
         bool ok = (offset == 0 || AcpiDriverEc.TryWriteByte(AddrClamp, old[4] & ~0x10))
             && AcpiDriverEc.TryWriteByte(AddrDbCtrl, control | 5)
@@ -324,6 +371,9 @@ internal static class EcGpuPower
                 && AcpiDriverEc.TryWriteByte(AddrDbWatts, targetDb)
                 && AcpiDriverEc.TryWriteByte(AddrDbCtrl, finalControl)
                 && LatchCustomPower()));
+        // 0x788 / 0x7D5 是配套副本，按目标值补齐；写入失败不阻断，最终以回读校验为准。
+        SyncCtgpMirror(offset);
+        SyncDbMaxCopy(targetDb);
 
         if (ok)
         {
@@ -350,7 +400,13 @@ internal static class EcGpuPower
             restored &= AcpiDriverEc.TryWriteByte(AddrDbFlag, old[2]);
             restored &= AcpiDriverEc.TryWriteByte(AddrDbWatts, old[3]);
             restored &= AcpiDriverEc.TryWriteByte(AddrDbCtrl, old[0]);
+            restored &= AcpiDriverEc.TryWriteByte(AddrCtgpReadback, old[5]);
+            restored &= AcpiDriverEc.TryWriteByte(AddrDbMaxCopy, old[6]);
             restored &= LatchCustomPower();
+            if (hasTrigger)
+            {
+                restored &= AcpiDriverEc.TryWriteByte(AddrTrigger, oldTrigger);
+            }
             detail += " · EC 回读未确认";
             Logger.WriteError("[gpu-ctgp] " + detail + " · 恢复原值=" + restored);
             return false;

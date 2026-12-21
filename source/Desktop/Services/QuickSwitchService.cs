@@ -277,7 +277,7 @@ internal sealed class QuickSwitchService : IQuickSwitchService
         }
         if (string.Equals(key, "gcuosd", StringComparison.OrdinalIgnoreCase))
         {
-            // GCU-OSD 是 GCU 自己的 OSD，不是 LM OSD。
+            // GCU-OSD 是 GCU 自己的 OSD，不是 MRT OSD。
             return probe.QuickState("gcuosd");
         }
         // 宝龙达强冷状态在 MechrevoHw.FanBoostActive（当前设备通道），probe.QuickState 读的是 GCU 字段。

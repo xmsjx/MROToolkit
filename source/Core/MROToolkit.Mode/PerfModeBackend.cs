@@ -822,7 +822,7 @@ internal sealed class PerfModeBackend : IPerfModeBackend
 		if (_hw != null && MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !_hw.IsGcuConnected)
 		{
 			int expectedVisual = PerfModeMapping.ToServiceMode((PerfModeKind)step.Number);
-			bool nucFamily = _hw.IsNucUmiFamily;
+			bool nucFamily = _hw.UsesNucPerformanceMode;
 			if (nucFamily && expectedVisual == 3)
 			{
 				return true;

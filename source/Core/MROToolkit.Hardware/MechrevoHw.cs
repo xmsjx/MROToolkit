@@ -915,7 +915,8 @@ public partial class MechrevoHw : IDisposable
 				Logger.WriteLineIfChanged("igpu-no-silicon", "IgpuOnly hard-disabled: CPU has no physical iGPU silicon (7435H/7235H/Core-F)");
 				return false;
 			}
-			if (DgpuGeneration == DgpuGenerationKind.Gen30)
+            if (DgpuGeneration == DgpuGenerationKind.Gen30
+                && (!CpuVendor.IsIntel || IsNucOnly))
 			{
 				return false;
 			}
@@ -2258,6 +2259,39 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	/// <summary>NUC/UMI 本地控制族。</summary>
 	internal bool IsNucUmiFamily => IsIntelNucMachine || IsUmiMachine;
 
+	/// <summary>LAPKC 版号（NUC X15），固定走专用通道。</summary>
+	internal bool IsNucX15Family =>
+		BackendRouter.CurrentIdentity.NucX15Family
+		|| (CpuVendor.IsIntel && MachineIdentity.MatchesNucX15(CpuVendorKind.Intel,
+			BoardWhitelist.ReadBoardProduct(), Capabilities?.Model));
+
+	private int _nucFirmwareTurboRaw = int.MinValue;
+
+	private int ReadNucFirmwareTurboRaw()
+	{
+		PowerInputSample? sample = MROToolkit.HardwareControl.PowerInput;
+		if (sample is { BiosInfo3Raw: >= 0 })
+		{
+			return sample.BiosInfo3Raw;
+		}
+		int cached = System.Threading.Volatile.Read(ref _nucFirmwareTurboRaw);
+		if (cached != int.MinValue)
+		{
+			return cached;
+		}
+		if (AcpiDriverEc.TryReadByte(PowerInputDecoder.BiosInfo3Address, out byte raw))
+		{
+			System.Threading.Volatile.Write(ref _nucFirmwareTurboRaw, raw);
+			return raw;
+		}
+		return -1;
+	}
+
+	/// <summary>当前 NUC/UMI 是否走无固件狂暴档的专用性能控制路径。</summary>
+	internal bool UsesNucPerformanceMode =>
+		NucPerformanceMode.UsesDedicatedControl(IsNucUmiFamily, IsNucX15Family,
+			Capabilities.TurboMode, ReadNucFirmwareTurboRaw());
+
 	/// <summary>NUC X15 专用 HDRAM 灯带；其它 NUC/UMI 机型走同方通用灯带控制。</summary>
 	internal bool UsesUmiLightbar =>
 		(BackendRouter.LastDecision?.Identity ?? BackendRouter.CurrentIdentity).NucX15LightbarFamily;
@@ -2783,18 +2817,18 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 				}
 				SyncEcFanBoostState();
 				// EC 直连：开机先用 EC 回读把档位补上，否则档位对账读到 -1 会每次重放。
-				// NUC/UMI 的档位字节语义与同方不同：回读与档位号换算按各自后端走。
+				// 无固件狂暴档的 NUC/UMI 使用专用档位语义，其余走同方通用 EC。
 				if (TongfangControlModeService.IsEcMode && !IsGcuConnected)
 				{
 					int ecModeAtBoot;
-					bool bootModeRead = IsNucUmiFamily
+					bool bootModeRead = UsesNucPerformanceMode
 						? NucPerformanceMode.TryReadVisualMode(out ecModeAtBoot)
 						: TongfangEcControl.TryReadVisualMode(out ecModeAtBoot);
 					if (bootModeRead)
 					{
-						int operatingMode = IsNucUmiFamily
+						int operatingMode = UsesNucPerformanceMode
 							? NucPerformanceMode.ToOperatingMode(ecModeAtBoot)
-							: ecModeAtBoot;
+							: (int)PowerModeMapping.FromVisualMode(ecModeAtBoot);
 						if (operatingMode >= 0)
 						{
 							NoteEcOperatingMode(operatingMode);
@@ -11689,6 +11723,27 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 
 	internal bool IsGenericTongfang30 => BackendRouter.LastDecision?.Identity is { TongfangFamily: true } identity
 		&& !UsesBaolongda && !IsNucUmiFamily && identity.IsGenericTongfang30(GcuIdentity.Variant);
+
+	/// <summary>
+	/// 30 系固件同族：除档位字节与映射这些机型差异外，30 系 NUC/UMI 与同方通用 30 的 EC 语义一致，
+	/// 所以按固件代际归类。这条只用于硬件语义，不参与路由判定。
+	/// <para>两道前置条件防止 20 系机型误入：独显必须是 30 系（20 系识别不了，代际为 Unknown），
+	/// EC 项目号也不能落在 10/16/20 系那一段（NUC 不参与 10/20 系身份判定，所以这里单独挡一次）。</para>
+	/// </summary>
+	internal bool IsTongfang30Firmware => IsTongfang30FirmwareFor(BackendRouter.CurrentIdentity);
+
+	/// <summary>
+	/// 只按机型事实判断 30 系固件同族，不读路由结果，因此启动早期调用也能得到正确结论。
+	/// <para>NUC/UMI 的 EC 项目号常与 10/20 系落在一起，不能拿项目号排除它们；
+	/// 20 系机型由独显代际挡住（20 系识别不出，代际为 Unknown）。</para>
+	/// </summary>
+	internal static bool IsTongfang30FirmwareFor(MachineIdentity? identity) =>
+		identity != null
+		&& string.Equals(identity.GpuGeneration, nameof(Gpu.DgpuGenerationKind.Gen30), StringComparison.Ordinal)
+		&& (identity.IsIntelNuc
+			|| identity.IsUmi
+			|| (!MachineIdentity.IsTongfang1020ProjectId(identity.TongfangEcProjectId)
+				&& identity.IsGenericTongfang30(identity.GcuVariant)));
 
 	internal bool IsTongfang1020EcLocal =>
 		ActiveRoute == BackendRoute.AcpiEc

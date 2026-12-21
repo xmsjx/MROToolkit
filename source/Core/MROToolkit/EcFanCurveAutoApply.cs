@@ -2,9 +2,18 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using MROToolkit.Hardware;
+using MROToolkit.Hardware.FanCurve;
 using MROToolkit.Mode;
 
 namespace MROToolkit;
+
+/// <summary>曲线重放结果：跳过（该档没开曲线）与失败（写了但没成功）要区别对待。</summary>
+internal enum SavedCurveOutcome
+{
+	Skipped,
+	Applied,
+	Failed
+}
 
 /// <summary>
 /// TongfangEC下的自定义风扇曲线开机恢复。
@@ -60,43 +69,97 @@ internal static class EcFanCurveAutoApply
 			Logger.WriteLine("[fan] EC 开机自动曲线：当前档位=" + active.Id + "（非自定义），跳过");
 			return;
 		}
-		PerfModeSettings settings = PerfModeStore.LoadSettings(active.Id);
+		ApplySavedCurve(active);
+	}
+
+	/// <summary>
+	/// 按某个档位存档重写一次 EC 风扇表。开机重放与切档共用这条路径：
+	/// EC 直连没有固件槽，切到自定义档不会自己把曲线带出来。
+	/// </summary>
+	internal static SavedCurveOutcome ApplySavedCurve(PerfModeDefinition mode)
+	{
+		PerfModeSettings settings = PerfModeStore.LoadSettings(mode.Id);
 		if (settings.FanCurveOn == false)
 		{
-			Logger.WriteLine("[fan] EC 开机自动曲线：档位 " + active.Id + " 的曲线下发开关=关，跳过");
-			return;
+			Logger.WriteLine("[fan] EC 自动曲线：档位 " + mode.Id + " 的曲线下发开关=关，跳过");
+			return SavedCurveOutcome.Skipped;
 		}
-		if (settings.CpuFanDuty == null || settings.CpuFanDuty.Length < 2)
+		if (settings.CpuFanDuty is not { Length: >= 2 })
 		{
-			Logger.WriteLine("[fan] EC 开机自动曲线：档位 " + active.Id + " 没有保存过曲线点位，跳过");
-			return;
+			Logger.WriteLine("[fan] EC 自动曲线：档位 " + mode.Id + " 没有保存过曲线点位，跳过");
+			return SavedCurveOutcome.Skipped;
 		}
-		int[] cpuDuty = settings.CpuFanDuty;
-		int[] gpuDuty = settings.GpuFanDuty ?? settings.CpuFanDuty;
-		string key = string.IsNullOrWhiteSpace(active.Id) ? "active" : active.Id;
-		byte[]? cpuTemps = ParseTemps(AppConfig.GetString("ec_fan_cputemps_" + key));
-		byte[]? gpuTemps = ParseTemps(AppConfig.GetString("ec_fan_gputemps_" + key));
+		int[] cpuDuty = PadTo16(settings.CpuFanDuty);
+		int[] gpuDuty = PadTo16(settings.GpuFanDuty is { Length: >= 2 } savedGpu ? savedGpu : settings.CpuFanDuty);
+		string key = string.IsNullOrWhiteSpace(mode.Id) ? "active" : mode.Id;
+		byte[]? cpuTemps = ResolveAxis(settings.CpuCurveTemps, "ec_fan_cputemps_" + key);
+		byte[]? gpuTemps = ResolveAxis(settings.GpuCurveTemps, "ec_fan_gputemps_" + key);
 		if (cpuTemps == null || gpuTemps == null)
 		{
 			// 没存过温度轴：用 EC 当前表的温度轴（重启后是固件默认轴），只在拿到时才继续。
 			if (NucFanTable.TryReadCurrent(out byte[] curCpuTemp, out _, out byte[] curGpuTemp, out _))
 			{
-				cpuTemps ??= curCpuTemp;
-				gpuTemps ??= curGpuTemp;
+				cpuTemps ??= PadTempsTo16(curCpuTemp, FanCurveDefaults.CpuTemperatures);
+				gpuTemps ??= PadTempsTo16(curGpuTemp, FanCurveDefaults.GpuTemperatures);
 			}
 		}
 		if (cpuTemps == null || gpuTemps == null)
 		{
-			Logger.WriteLine("[fan] EC 开机自动曲线：拿不到温度轴（既未保存也读不到当前表），跳过");
-			return;
+			Logger.WriteLine("[fan] EC 自动曲线：拿不到温度轴（既未保存也读不到当前表），跳过");
+			return SavedCurveOutcome.Failed;
 		}
-		bool ok = NucFanTable.TryApply(cpuTemps, cpuDuty, gpuTemps, gpuDuty, "开机重放", out string detail);
+		bool ok = NucFanTable.TryApply(cpuTemps, cpuDuty, gpuTemps, gpuDuty, "自动重放", out string detail,
+			NucFanTable.GpuCurveSupported);
+		if (!ok)
+		{
+			// 表没写进去就别动隔离位与斜坡，避免留下"表是旧的、风扇已隔离"的半截状态。
+			Logger.WriteLine("[fan] EC 自动曲线（档位=" + mode.Id + "）⇒ 未应用 · " + detail
+				+ " · 隔离位与斜坡保持原样");
+			return SavedCurveOutcome.Failed;
+		}
 		bool isolated = NucFanTable.TrySetFanIsolated(true, out string isoDetail);
 		bool ramp = NucFanTable.TrySetFanRamp(settings.FanSwitchSpeedOn == true,
 			settings.FanSwitchSpeedMs ?? 300, out string rampDetail);
-		Logger.WriteLine("[fan] EC 开机自动曲线（档位=" + active.Id + "）⇒ "
-			+ (ok && isolated && ramp ? "已应用 · " : "未完全应用 · ")
+		Logger.WriteLine("[fan] EC 自动曲线（档位=" + mode.Id + "）⇒ "
+			+ (isolated && ramp ? "已应用 · " : "曲线已写入，隔离位/斜坡未生效 · ")
 			+ detail + " " + isoDetail + " " + rampDetail);
+		return isolated && ramp ? SavedCurveOutcome.Applied : SavedCurveOutcome.Failed;
+	}
+
+	/// <summary>温度轴优先用该档存档里的轴，其次旧版 CSV，都没有返回 null。</summary>
+	private static byte[]? ResolveAxis(byte[]? savedAxis, string legacyKey)
+	{
+		if (savedAxis is { Length: >= 2 })
+		{
+			return PadTempsTo16(savedAxis, FanCurveDefaults.CpuTemperatures);
+		}
+		return PadTempsTo16(ParseTemps(AppConfig.GetString(legacyKey)), null);
+	}
+
+	/// <summary>温度轴补满 16 段：短轴按最后一点补齐，取不到有效值时改用兜底轴。</summary>
+	private static byte[]? PadTempsTo16(byte[]? temps, byte[]? fallback)
+	{
+		if (temps == null || temps.Length == 0)
+		{
+			return fallback;
+		}
+		byte[] result = new byte[16];
+		for (int i = 0; i < result.Length; i++)
+		{
+			result[i] = i < temps.Length ? temps[i] : temps[temps.Length - 1];
+		}
+		return result;
+	}
+
+	/// <summary>占空比补满 16 段：短表按最后一点补齐，写表接口只收 16 段。</summary>
+	private static int[] PadTo16(int[] duties)
+	{
+		int[] result = new int[16];
+		for (int i = 0; i < result.Length; i++)
+		{
+			result[i] = i < duties.Length ? duties[i] : duties[duties.Length - 1];
+		}
+		return result;
 	}
 
 	/// <summary>解析保存的温度轴（逗号分隔，最多 16 点，值 0..120）；无效返回 null。</summary>

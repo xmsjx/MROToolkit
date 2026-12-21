@@ -1784,7 +1784,7 @@ public partial class CustomModeWindow : Window
         {
             _pl4DefaultRestoring = false;
         }
-        // 复位：清掉用户记录，之后 LM 不再自动下发。
+        // 复位：清掉用户记录，之后 MRT 不再自动下发。
         Pl4UnitAutoApply.Reset();
         UpdatePl4SavedHint();
         Pl4UnitStatus.Text = "已恢复本机默认（" + (target ? "双倍" : "单倍") + " PL4 上限） · 之后不再自动下发";

@@ -25,6 +25,11 @@ internal static class TongfangEcAccess
 			return false;
 		if (MROToolkit.Helpers.OfficialConsoleIsolation.EcReadOnly)
 			return false;
+		if (EcWriteGuard.Blocks(address))
+		{
+			EcWriteGuard.Report(address, value);
+			return false;
+		}
 		if (AcpiDriverEc.TryWriteByte(address, value))
 			return true;
 		return WmiFallbackAllowed && TongfangWmiEc.TryWriteByte((ushort)address, value);

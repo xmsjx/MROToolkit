@@ -324,6 +324,11 @@ namespace MROToolkit.Hardware
             {
                 return false;
             }
+            if (EcWriteGuard.Blocks(address))
+            {
+                EcWriteGuard.Report(address, value);
+                return false;
+            }
             return WithEcTransaction(() =>
             {
                 if (!SelectWindow(address))

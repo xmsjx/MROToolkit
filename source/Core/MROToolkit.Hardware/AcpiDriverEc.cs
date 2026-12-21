@@ -171,6 +171,11 @@ internal static class AcpiDriverEc
         {
             return false;
         }
+        if (EcWriteGuard.Blocks(address))
+        {
+            EcWriteGuard.Report(address, value);
+            return false;
+        }
         lock (Gate)
         {
             using SafeFileHandle handle = CreateFileW(DevicePath, GenericRead | GenericWrite, FileShareReadWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);

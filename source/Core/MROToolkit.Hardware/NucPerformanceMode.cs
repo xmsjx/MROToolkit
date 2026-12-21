@@ -23,6 +23,20 @@ public static class NucPerformanceMode
     public const int ExtremeVisualMode = 5;
 
     /// <summary>
+    /// 固件是否提供狂暴档。0x49F bit1 是硬件事实；读不到时回退到能力位。
+    /// </summary>
+    internal static bool HasFirmwareTurboMode(bool capabilityTurbo, int powerInputRaw)
+        => capabilityTurbo || PowerInputDecoder.TurboModeSupport(powerInputRaw);
+
+    /// <summary>
+    /// LAPKC 版号固定走 NUC 专用性能档；其余 NUC/UMI 只有无固件狂暴档时才走专用路径，
+    /// 有狂暴档的机型交由同方通用 EC 控制。
+    /// </summary>
+    internal static bool UsesDedicatedControl(bool isNucUmiFamily, bool isNucX15,
+        bool capabilityTurbo, int powerInputRaw)
+        => isNucUmiFamily && (isNucX15 || !HasFirmwareTurboMode(capabilityTurbo, powerInputRaw));
+
+    /// <summary>
     /// 视觉档 → 档位记忆里的内置档 ID：NUC 只有静音/平衡/狂暴三档，
     /// 极致狂暴是运行期标记、不落档位记忆，自定义档由调用方按 custom 处理。
     /// </summary>
@@ -178,7 +192,6 @@ public static class NucPerformanceMode
         detail = "";
         System.Threading.Volatile.Write(ref _selfCustomMode, 0);
         _selfCustomFanMode = -1;
-        SetExtremeMarker(visualMode);
         byte pl1;
         byte pl2;
         bool extreme = visualMode == ExtremeVisualMode;
@@ -226,12 +239,40 @@ public static class NucPerformanceMode
         detail += $"PL1={pl1} PL2={pl2} PL4={pl4} 写入={write1 && write2 && write3} 回读={rb1}/{rb2}/{rb3} "
             + fanDetail + " " + fanBoostDetail + " " + fanTableDetail + " " + dstateDetail;
         // 风扇表失败不判整个模式失败，PL/模式字节仍按官方路径生效。
-        return write1 && write2 && write3 && read1 && read2 && read3
+        bool ok = write1 && write2 && write3 && read1 && read2 && read3
             && fanMode && fanBoost && dstate && rb1 == pl1 && rb2 == pl2 && rb3 == pl4;
+        // 极致狂暴：等功耗墙与档位写入确认之后，再把可配置 TGP 拉到上限；失败只记明细。
+        if (ok && extreme)
+        {
+            string ctgpDetail = "";
+            try
+            {
+                EcGpuPower.TryApplyMaxCtgp(Program.hw, out ctgpDetail);
+            }
+            catch (Exception ex)
+            {
+                ctgpDetail = "GPU 功耗下发异常 " + ex.GetType().Name;
+            }
+            if (ctgpDetail.Length > 0)
+            {
+                detail += " " + ctgpDetail;
+            }
+        }
+        // 极致狂暴标记只在真的写进去之后才置位：写失败还留着标记，恢复后的界面会显示极致狂暴，
+        // 下次按性能键就按极致狂暴推算下一档，直接跳进自定义档。
+        if (ok)
+        {
+            SetExtremeMarker(visualMode);
+        }
+        else
+        {
+            ClearExtremeMarker();
+        }
+        return ok;
     }
 
     /// <summary>自定义档：PL1/PL2/PL4 直接写自定义 EC 槽（1923/1924/1925）。</summary>
-    public static bool TryApplyCustom(int? pl1, int? pl2, int? pl4, int? tcc, out string detail)
+    public static bool TryApplyCustom(int? pl1, int? pl2, int? pl4, int? tcc, out string detail, bool applyModeState = true)
     {
         detail = "";
         _lastAppliedVisualMode = -1;
@@ -276,55 +317,64 @@ public static class NucPerformanceMode
         }
         else if (!tccDisabled)
         {
-        if (CpuVendor.IsIntel)
-        {
-            if (tcc.HasValue)
+            if (CpuVendor.IsIntel)
             {
-                // 11800H TjMax = 100℃；EC 存 TCC offset。
-                int target = Math.Clamp(tcc.Value, 60, 100);
-                tccRaw = 0x80 | ((100 - target) & 0x7F);
+                if (tcc.HasValue)
+                {
+                    // 11800H TjMax = 100℃；EC 存 TCC offset。
+                    int target = Math.Clamp(tcc.Value, 60, 100);
+                    tccRaw = 0x80 | ((100 - target) & 0x7F);
+                }
+                else
+                {
+                    int current = 0;
+                    bool read = TryRead(1926, out current);
+                    tccHaveCurrent = read;
+                    tccCurrent = current;
+                    int factoryOffset = read ? (current & 0x7F) : -1;
+                    // 0 是合法值（默认温度墙 100℃），不能把 0 当成无效值改成 5。
+                    tccRaw = (factoryOffset is >= 0 and <= 30) ? factoryOffset : 5;
+                }
             }
             else
             {
-                int current = 0;
-                bool read = TryRead(1926, out current);
-                tccHaveCurrent = read;
-                tccCurrent = current;
-                int factoryOffset = read ? (current & 0x7F) : -1;
-                // 0 是合法值（默认温度墙 100℃），不能把 0 当成无效值改成 5。
-                tccRaw = (factoryOffset is >= 0 and <= 30) ? factoryOffset : 5;
+                // AMD 判据：EC 接受字面摄氏度，bit7 为启用位。
+                if (tcc.HasValue)
+                {
+                    tccRaw = 0x80 | (Math.Clamp(tcc.Value, 60, 105) & 0x7F);
+                }
+                else
+                {
+                    int current = 0;
+                    bool read = TryRead(1926, out current);
+                    tccHaveCurrent = read;
+                    tccCurrent = current;
+                    int factoryCelsius = read ? (current & 0x7F) : -1;
+                    tccRaw = (factoryCelsius is >= 60 and <= 105) ? factoryCelsius : 95;
+                }
             }
-        }
-        else
-        {
-            // AMD 判据：EC 接受字面摄氏度，bit7 为启用位。
-            if (tcc.HasValue)
+            tccSkip = !tcc.HasValue && tccHaveCurrent && tccCurrent == tccRaw;
+            tccOk = tccSkip || TryWrite(1926, tccRaw);
+            if (applyModeState)
             {
-                tccRaw = 0x80 | (Math.Clamp(tcc.Value, 60, 105) & 0x7F);
+                // 自定义档的模式字节、档位字节、trigger 与 0x706 门控统一走同方 EC 的
+                // TryApplyMode，避免 NUC 单独维护一份状态写入顺序。
+                stateOk = TongfangEcControl.TryApplyMode(3, out string stateDetail,
+                    includeVendorLighting: false, assumeFirmwareCustomSlot: true);
+                detail += " · " + stateDetail;
             }
-            else
-            {
-                int current = 0;
-                bool read = TryRead(1926, out current);
-                tccHaveCurrent = read;
-                tccCurrent = current;
-                int factoryCelsius = read ? (current & 0x7F) : -1;
-                tccRaw = (factoryCelsius is >= 60 and <= 105) ? factoryCelsius : 95;
-            }
-        }
-        tccSkip = !tcc.HasValue && tccHaveCurrent && tccCurrent == tccRaw;
-        tccOk = tccSkip || TryWrite(1926, tccRaw);
-        // 自定义档的模式字节、档位字节、trigger 与 0x706 门控统一走同方 EC 的
-        // TryApplyMode：它按同一套顺序写 0x751/0x7AB/0x767/0x706，避免 NUC 单独维护一份。
-        stateOk = TongfangEcControl.TryApplyMode(3, out string stateDetail,
-            includeVendorLighting: false, assumeFirmwareCustomSlot: true);
-        detail += " · " + stateDetail;
-        bool tccRead = TryRead(1926, out tccBack);
-        // 官方只要求写入成功；EC 对 TCC 的回读可能是掩码后的值，不能因此判整个自定义档失败。
-        tccOk = tccOk && tccRead;
+            bool tccRead = TryRead(1926, out tccBack);
+            // 官方只要求写入成功；EC 对 TCC 的回读可能是掩码后的值，不能因此判整个自定义档失败。
+            tccOk = tccOk && tccRead;
         }
         bool allOk = w1 && w2 && w3 && r1 && r2 && r3 && tccOk && stateOk
             && rb1 == p1 && rb2 == p2 && rb3 == p4;
+        if (!allOk)
+        {
+            // 下发没完成不能留下“自定义档已生效”的显示态。
+            System.Threading.Volatile.Write(ref _selfCustomMode, 0);
+            _selfCustomFanMode = -1;
+        }
         // 技术明细只进日志；返回给界面的只说明"设了多少、成没成"。
         Logger.WriteLine("[ec-power] 自定义 PL1=" + p1 + " PL2=" + p2 + " PL4=" + p4
             + " 写入=" + (w1 && w2 && w3) + " 回读=" + rb1 + "/" + rb2 + "/" + rb3
@@ -505,14 +555,13 @@ public static class NucPerformanceMode
 
     public static bool TryReadVisualMode(out int visualMode)
     {
-        if (!TryRead(CustomFlagAddress, out int customRaw)) customRaw = -1;
         bool haveFanMode = TryRead(FanModeAddress, out int raw) && raw >= 0;
         if (!haveFanMode)
         {
             visualMode = -1;
             return false;
         }
-        visualMode = DecodeVisualMode(raw, customRaw,
+        visualMode = DecodeVisualMode(raw,
             System.Threading.Volatile.Read(ref _selfCustomMode) != 0, _selfCustomFanMode);
         if (visualMode != 3 && System.Threading.Volatile.Read(ref _selfCustomMode) != 0)
         {
@@ -523,15 +572,16 @@ public static class NucPerformanceMode
         return visualMode >= 0;
     }
 
-    /// <summary>0x7AB / 0x706 回读解码（纯函数，便于离线断言）。</summary>
-    internal static int DecodeVisualMode(int fanModeRaw, int customRaw, bool selfCustom, int selfFanMode)
+    /// <summary>0x7AB 回读解码（纯函数，便于离线断言）。</summary>
+    internal static int DecodeVisualMode(int fanModeRaw, bool selfCustom, int selfFanMode)
     {
         int fanMode = fanModeRaw & 0x0F;
-        bool customFlag = customRaw == 65;
         // 0x7AB bit4 是自定义门控；固件可能在运行中把 0x706 改回 0x40，但门控位仍保留。
         bool customGate = (fanModeRaw & 0x10) != 0;
-        if (customFlag || customGate
-            || (selfCustom && (selfFanMode < 0 || fanMode == selfFanMode)))
+        // 0x706 的 65 只在本程序下发自定义时写入，固件切内置档不一定清它：
+        // 单凭这个字节判自定义，固件按性能键切档后界面会停在自定义。
+        // ⇒ 只有门控位，或本次下发自定义且 0x7AB 还没被改走，才算自定义档。
+        if (customGate || (selfCustom && (selfFanMode < 0 || fanMode == selfFanMode)))
         {
             return 3;
         }

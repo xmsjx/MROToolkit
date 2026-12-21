@@ -68,10 +68,16 @@ internal static class TongfangEcControl
         {
             return;
         }
-        MachineIdentity identity = BackendRouter.CurrentIdentity;
-        if (identity.IsIntelNuc || identity.IsUmi)
+        // EC 模式启动即挂上 AP 位掉位守护（配置关闭接管时不动，见 ShouldOwnApBit）。
+        if (ShouldOwnApBit())
         {
-            // NUC/UMI 的档位字节语义与同方不同：回读按 NucPerformanceMode 解码，日志也不套同方判据。
+            StartApBitHeartbeat();
+        }
+        MachineIdentity identity = BackendRouter.CurrentIdentity;
+        if ((identity.IsIntelNuc || identity.IsUmi)
+            && MROToolkit.Program.hw?.UsesNucPerformanceMode == true)
+        {
+            // 无固件狂暴档的 NUC/UMI 使用专用档位语义：回读按 NucPerformanceMode 解码。
             bool nucRead = NucPerformanceMode.TryReadVisualMode(out int nucVisual);
             bool rawRead = AcpiDriverEc.TryReadByte(ModeIndexAddress, out byte nucMode);
             bool customRead = AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte nucCustom);
@@ -149,6 +155,7 @@ internal static class TongfangEcControl
         {
             Logger.WriteLineIfChanged("hotkey-notify-skip",
                 "[hotkey] 配置已关闭 AP 位接管 ⇒ 保持固件原值");
+            Volatile.Write(ref _apBitActive, 0);
             return false;
         }
         try
@@ -160,6 +167,10 @@ internal static class TongfangEcControl
             }
             if ((ap & 0x01) != 0)
             {
+                Logger.WriteErrorIfChanged("hotkey-notify-present",
+                    "[hotkey] 1857=0x" + ap.ToString("X2") + " · AP 位已在位（由掉位守护维持）");
+                Volatile.Write(ref _apBitActive, 1);
+                StartApBitHeartbeat();
                 return true;
             }
             byte target = (byte)(ap | 0x01);
@@ -170,12 +181,127 @@ internal static class TongfangEcControl
             }
             bool ok = AcpiDriverEc.TryReadByte(1857, out byte back) && (back & 0x01) != 0;
             Logger.WriteErrorIfChanged("hotkey-notify", "[hotkey] 1857 0x" + ap.ToString("X2") + " → 0x" + target.ToString("X2") + " · 按键上报=" + ok);
+            Volatile.Write(ref _apBitActive, ok ? 1 : 0);
+            if (ok)
+            {
+                StartApBitHeartbeat();
+            }
             return ok;
         }
         catch (Exception ex)
         {
             Logger.WriteLine("[hotkey] 设置按键上报位失败：" + ex.Message);
             return false;
+        }
+    }
+
+    private static Timer? _apBitHeartbeat;
+    private static int _apBitHeartbeatStarted;
+    private static int _apBitHeartbeatBusy;
+    private static int _apBitActive;
+
+    /// <summary>AP 位当前是否在位（最近一次读回结果，避免界面线程现读 EC）。</summary>
+    internal static bool ApNotifyActive => Volatile.Read(ref _apBitActive) != 0;
+
+    /// <summary>AP 位读回结果：readOk=false 表示读不到，不能当成"没接管"。</summary>
+    internal static bool TryGetApNotifyState(out bool readOk, out bool active)
+    {
+        readOk = AcpiDriverEc.TryReadByte(1857, out byte ap);
+        active = readOk && (ap & 0x01) != 0;
+        if (readOk)
+        {
+            Volatile.Write(ref _apBitActive, active ? 1 : 0);
+        }
+        return active;
+    }
+
+    /// <summary>
+    /// 是否该由本程序持有 AP 位：家族范围内、EC 可写、且用户没有在配置里关掉按键接管。
+    /// 启动守护与写入动作共用这一条，避免心跳绕过配置。
+    /// </summary>
+    private static bool ShouldOwnApBit()
+    {
+        if (!Enabled || !SupportsApNotify() || MROToolkit.Helpers.OfficialConsoleIsolation.EcReadOnly)
+        {
+            return false;
+        }
+        return !(MROToolkit.AppConfig.Exists("hotkey_ap_notify")
+            && MROToolkit.AppConfig.Get("hotkey_ap_notify", 1) == 0);
+    }
+
+    /// <summary>
+    /// 维持 1857 bit0（AP 存在位）：固件在按键/状态变化时会把它清掉，
+    /// 只写一次不保证一直在位，掉位后按键又会回到固件自己按内置三档切。
+    /// </summary>
+    private static void StartApBitHeartbeat()
+    {
+        if (Interlocked.Exchange(ref _apBitHeartbeatStarted, 1) != 0)
+        {
+            return;
+        }
+        ScheduleApBitCheck(TimeSpan.FromSeconds(2));
+    }
+
+    /// <summary>单次定时：回调结束才排下一次，驱动卡住时不会在队列里堆回调。</summary>
+    private static void ScheduleApBitCheck(TimeSpan delay)
+    {
+        Timer? timer = _apBitHeartbeat;
+        if (timer == null)
+        {
+            timer = new Timer(_ => MaintainApBit(), null, delay, Timeout.InfiniteTimeSpan);
+            _apBitHeartbeat = timer;
+            return;
+        }
+        try
+        {
+            timer.Change(delay, Timeout.InfiniteTimeSpan);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private static void MaintainApBit()
+    {
+        // 上一次还没结束就跳过这一拍，避免读驱动阻塞时叠加。
+        if (Interlocked.Exchange(ref _apBitHeartbeatBusy, 1) != 0)
+        {
+            ScheduleApBitCheck(TimeSpan.FromSeconds(2));
+            return;
+        }
+        try
+        {
+            if (!ShouldOwnApBit())
+            {
+                // 切到 GCU / 只读 / 用户关掉接管：停掉守护，后续重新接管时再拉起。
+                Interlocked.Exchange(ref _apBitHeartbeatStarted, 0);
+                Volatile.Write(ref _apBitActive, 0);
+                return;
+            }
+            if (!AcpiDriverEc.TryReadByte(1857, out byte ap))
+            {
+                return;
+            }
+            bool active = (ap & 0x01) != 0;
+            Volatile.Write(ref _apBitActive, active ? 1 : 0);
+            if (active)
+            {
+                return;
+            }
+            byte target = (byte)(ap | 0x01);
+            bool ok = AcpiDriverEc.TryWriteByte(1857, target)
+                && AcpiDriverEc.TryReadByte(1857, out byte back) && (back & 0x01) != 0;
+            Volatile.Write(ref _apBitActive, ok ? 1 : 0);
+            Logger.WriteErrorIfChanged("hotkey-ap-heartbeat",
+                "[hotkey] AP 位掉位 0x" + ap.ToString("X2") + " → 0x" + target.ToString("X2") + " · 重新接管=" + ok);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _apBitHeartbeatBusy, 0);
+            ScheduleApBitCheck(TimeSpan.FromSeconds(2));
         }
     }
 

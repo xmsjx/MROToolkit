@@ -6,11 +6,11 @@ namespace MROToolkit.Desktop.Services
     /// <summary>
     /// PL4 双倍 EC 值：用户设置过的判据记录与自动下发。
     /// <para>记录在全局配置里（与当前设备板号无关、不受自定义档位影响），
-    /// 自动下发只在「切换模式」与「LM 启动」两个时机各做一次，且 EC 已一致时不重复写。</para>
+    /// 自动下发只在「切换模式」与「MRT 启动」两个时机各做一次，且 EC 已一致时不重复写。</para>
     /// </summary>
     internal static class Pl4UnitAutoApply
     {
-        /// <summary>用户设置过的判据：0=单倍 1=双倍；键不存在 = 没设置过（LM 不自动下发）。</summary>
+        /// <summary>用户设置过的判据：0=单倍 1=双倍；键不存在 = 没设置过（MRT 不自动下发）。</summary>
         internal const string DesiredKey = "pl4_unit_desired";
 
         private const string OpenKey = "pl4_edit_open";
@@ -47,7 +47,7 @@ namespace MROToolkit.Desktop.Services
             }
         }
 
-        /// <summary>复位：清掉用户设置，之后 LM 不再自动下发。</summary>
+        /// <summary>复位：清掉用户设置，之后 MRT 不再自动下发。</summary>
         internal static void Reset()
         {
             try

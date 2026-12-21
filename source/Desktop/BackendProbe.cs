@@ -306,7 +306,11 @@ internal sealed class BackendProbe : IDisposable
         {
             if (_hw?.IsNucUmiFamily == true)
             {
-                return MROToolkit.Hardware.NucPerformanceMode.TryReadVisualMode(out int nucMode) ? nucMode : -1;
+                if (_hw.UsesNucPerformanceMode)
+                {
+                    return MROToolkit.Hardware.NucPerformanceMode.TryReadVisualMode(out int nucMode) ? nucMode : -1;
+                }
+                return MROToolkit.Hardware.TongfangEcControl.TryReadVisualMode(out int genericEcMode) ? genericEcMode : -1;
             }
             int mode = _service?.CurrentMode ?? -1;
             if (IsIp3Mold) return mode;
@@ -691,7 +695,11 @@ internal sealed class BackendProbe : IDisposable
 
             if (_hw?.IsNucUmiFamily == true)
             {
-                return MROToolkit.Hardware.NucPerformanceMode.TryReadVisualMode(out int nucMode) ? nucMode : -1;
+                if (_hw.UsesNucPerformanceMode)
+                {
+                    return MROToolkit.Hardware.NucPerformanceMode.TryReadVisualMode(out int nucMode) ? nucMode : -1;
+                }
+                return MROToolkit.Hardware.TongfangEcControl.TryReadVisualMode(out int genericEcMode) ? genericEcMode : -1;
             }
             if (MROToolkit.Hardware.XingyaoPerformanceMode.IsApplicable(_hw)
                 && MROToolkit.Hardware.XingyaoPerformanceMode.TryReadVisualMode(out int xyMode, out _))
@@ -839,7 +847,7 @@ internal sealed class BackendProbe : IDisposable
             if (string.Equals(key, "gcuosd", StringComparison.OrdinalIgnoreCase))
             {
                 // GCU 自己的 OSD：走 MechrevoService.SwitchQuick("osd")，
-                // 不改 lm_osd_enabled（那是 LM 自身 OSD）。
+                // 不改 lm_osd_enabled（那是 MRT 自身 OSD）。
                 bool gcuOsdOk = _service != null && await _service.SwitchQuick("osd", on).ConfigureAwait(false);
                 Logger.WriteError("[gcuosd] " + (on ? "显示" : "隐藏") + " ⇒ " + gcuOsdOk);
                 return gcuOsdOk;
@@ -2077,7 +2085,7 @@ internal sealed class BackendProbe : IDisposable
             {
                 return gcuHighPerf;
             }
-            // 非 GCU 高性能电源开关就是 LM 自己的持久化开关；
+            // 非 GCU 高性能电源开关就是 MRT 自己的持久化开关；
             // 不能依赖 PerfModeService 临时实例（重连/重建期间 Instance 为空会让磁贴回弹）。
             return MROToolkit.AppConfig.Get("bd_power_overlay", 1) != 0;
         }

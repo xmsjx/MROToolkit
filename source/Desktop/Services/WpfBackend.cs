@@ -175,8 +175,8 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
         if (mode == 3)
         {
             NucPerformanceMode.ClearExtremeMarker();
-            detail = "NUC/UMI 自定义档由本机参数承担";
-            return true;
+            return TongfangEcControl.TryApplyMode(3, out detail,
+                includeVendorLighting: false, assumeFirmwareCustomSlot: true);
         }
         return NucPerformanceMode.TryApply(mode, out detail);
     }
@@ -378,6 +378,16 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     /// <summary>是否属同方家族（只读事实）。</summary>
     internal static bool IsTongfangFamily => BackendRouter.CurrentIdentity.TongfangFamily;
 
+    /// <summary>
+    /// 性能模式按键改绑卡片：同方家族（含 NUC/UMI）都有实体性能键；
+    /// 固件没有独立性能切换键的机型（无界一类）不显示。
+    /// </summary>
+    internal static bool PerformanceKeyRebindVisible =>
+        IsTongfangFamily && !TongfangEcControl.NoIndependentPerfKey() && !MachineIsWujieSmuApu;
+
+    /// <summary>AP 位在位（按键由本程序接管）：此时性能键按本机档位顺序循环。</summary>
+    internal static bool TongfangEcApNotifyActive => TongfangEcControl.ApNotifyActive;
+
     /// <summary>该机型是否提供 TongfangGCU 控制模式（10/16/20 系与 Intel NUC/UMI 固定 TongfangEC）。</summary>
     internal static bool SupportsGcuControlMode => TongfangControlModeService.IsGcuSupported(BackendRouter.CurrentIdentity);
 
@@ -416,6 +426,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal static bool MachineIsBaolongda => Hw?.UsesBaolongda == true;
     internal static bool MachineIsBaolongda30 => Hw?.IsBaolongda30Series == true;
     internal static bool MachineIsNucUmiFamily => Hw?.IsNucUmiFamily == true;
+    internal static bool MachineUsesNucPerformanceMode => HwOrProgram?.UsesNucPerformanceMode == true;
     internal static bool MachineIsNucOnly => Hw?.IsNucOnly == true;
     internal static bool MachineGcuConnected => Hw?.IsGcuConnected == true;
     internal static bool MachineIsWujieSmuApu => Hw?.WujieSmuApu == true;
@@ -1459,7 +1470,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
 
     internal static bool TongfangEcTryApplyMode(int visualMode, out string detail)
     {
-        if (MachineIsNucUmiFamily)
+        if (MachineUsesNucPerformanceMode)
         {
             if (visualMode == 3)
             {
@@ -1468,6 +1479,11 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
                     includeVendorLighting: false, assumeFirmwareCustomSlot: true);
             }
             return NucPerformanceMode.TryApply(visualMode, out detail);
+        }
+        if (MachineIsNucUmiFamily)
+        {
+            return TongfangEcControl.TryApplyMode(visualMode, out detail,
+                includeVendorLighting: true, assumeFirmwareCustomSlot: true);
         }
         return TongfangEcControl.TryApplyMode(visualMode, out detail);
     }
@@ -1483,7 +1499,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     internal static bool TongfangEcDirectMode => TongfangEcControl.DirectMode;
 
     internal static bool TongfangEcTryReadVisualMode(out int visualMode) =>
-        MachineIsNucUmiFamily
+        MachineUsesNucPerformanceMode
             ? NucPerformanceMode.TryReadVisualMode(out visualMode)
             : TongfangEcControl.TryReadVisualMode(out visualMode);
 

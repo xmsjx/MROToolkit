@@ -27,14 +27,14 @@
                            Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,14" />
 
                 <TextBlock Text="{x:Static loc:WpfStrings.LicensesWindow_Text_8}" FontWeight="Bold" Margin="0,4,0,6" />
-                <TextBlock Text="{x:Static loc:WpfStrings.LicensesWindow_Text_7}" TextWrapping="Wrap" />
-                <TextBlock Text="irusanov/ZenStates-Core — GPL-3.0" TextWrapping="Wrap" />
 
                 <TextBlock Text="{x:Static loc:WpfStrings.LicensesWindow_Text_6}" FontWeight="Bold" Margin="0,14,0,6" />
                 <TextBlock Text="PawnIO.Modules RyzenSMU.bin / IntelMSR.bin — LGPL-2.1-or-later" TextWrapping="Wrap" />
                 <TextBlock Text="{x:Static loc:WpfStrings.LicensesWindow_Text_5}" TextWrapping="Wrap" />
 
                 <TextBlock Text="{x:Static loc:WpfStrings.LicensesWindow_Text_4}" FontWeight="Bold" Margin="0,14,0,6" />
+                <TextBlock Text="irusanov/ZenStates-Core — GPL-3.0" TextWrapping="Wrap" />
+                <TextBlock Text="{x:Static loc:WpfStrings.LicensesWindow_Text_7}" TextWrapping="Wrap" />
                 <TextBlock Text="leogx9r/ryzen_smu — GPL-2.0" />
                 <TextBlock Text="FlyGoat/RyzenAdj — LGPL-3.0" />
                 <TextBlock Text="JamesCJ60/Universal-x86-Tuning-Utility — GPL-3.0" />

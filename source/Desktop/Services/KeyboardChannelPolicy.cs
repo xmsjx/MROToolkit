@@ -32,7 +32,7 @@ internal static class KeyboardChannelPolicy
                 && saved.Effect?.StartsWith("hid:", StringComparison.OrdinalIgnoreCase) == true);
     }
 
-    /// <summary>HID 单键和四分区使用 LM 空闲计时，灯效控制仍按各自的通道下发。</summary>
+    /// <summary>HID 单键和四分区使用 MRT 空闲计时，灯效控制仍按各自的通道下发。</summary>
     internal static bool UsesLmIdleTimer(MechrevoHw hw)
     {
         if (hw.UsesIp3Wmi || hw.UsesBaolongda || hw.WujieSmuApu)

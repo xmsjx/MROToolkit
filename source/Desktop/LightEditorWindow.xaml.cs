@@ -12,8 +12,6 @@ namespace MROToolkit.Desktop;
 
 public partial class LightEditorWindow : Window
 {
-    private static readonly int[] WideColorPresetIndexes =
-        Enumerable.Range(1, ColorPickerWindow.PresetColors.Count).ToArray();
     private readonly string _topic;
     private OriginalStyleWindow? _powerOwner;
     private bool _powerEditPending;
@@ -33,6 +31,7 @@ public partial class LightEditorWindow : Window
     private int _colorArgb;
     private int _monochromeIndex = 4;
     private bool _usePresetColor;
+    private InlineColorPicker? _colorPicker;
     private int[] _mixColors = (int[])LightChannelSettings.DefaultMixColors.Clone();
     private bool _gradeBrightness;
     private readonly bool _keyboard;
@@ -64,6 +63,9 @@ public partial class LightEditorWindow : Window
     {
         InitializeComponent();
         MROToolkit.Desktop.Services.EcTakeoverInteraction.Attach(this);
+        _colorPicker = new InlineColorPicker();
+        _colorPicker.ColorChanged += OnColorPickerChanged;
+        ColorPickerHost.Children.Add(_colorPicker);
         bool keyboard = string.Equals(topic, LightingTopics.Keyboard, StringComparison.Ordinal);
         bool welcomeSupported = !keyboard || (!whiteBacklightOnly && WpfBackend.SupportsFirmwareWelcome);
         WelcomeAutoCheck.IsChecked = MROToolkit.AppConfig.Is("welcome_auto");
@@ -366,27 +368,52 @@ public partial class LightEditorWindow : Window
     internal void PrepareWideInline()
     {
         _inline = true;
+        if (Content is Grid rootElement && rootElement.RowDefinitions.Count > 1)
+        {
+            rootElement.RowDefinitions[1].Height = GridLength.Auto;
+            rootElement.VerticalAlignment = VerticalAlignment.Top;
+        }
         TitleText.Visibility = Visibility.Collapsed;
         HintText.Visibility = Visibility.Collapsed;
         PowerRow.Visibility = Visibility.Collapsed;
         EditorFooter.Visibility = Visibility.Collapsed;
-        EditorRows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        EditorRows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        EditorRows.ColumnDefinitions.Clear();
+        EditorRows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
+        EditorRows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        EditorRows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.35, GridUnitType.Star) });
+        EditorRows.VerticalAlignment = VerticalAlignment.Top;
         PlaceInlineRow(EffectRow, 0, 0);
         PlaceInlineRow(SpeedRow, 0, 1);
         PlaceInlineRow(BrightnessRow, 0, 2);
+        Border divider = new()
+        {
+            Width = 1,
+            Background = (System.Windows.Media.Brush)FindResource("CardBorderBrush"),
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Margin = new Thickness(10, 0, 10, 8)
+        };
+        Grid.SetColumn(divider, 1);
+        Grid.SetRow(divider, 0);
+        Grid.SetRowSpan(divider, 3);
+        EditorRows.Children.Add(divider);
         StackPanel colors = new() { Margin = new Thickness(6, 0, 6, 8) };
-        Grid.SetColumn(colors, 1);
-        Grid.SetRowSpan(colors, EditorRows.RowDefinitions.Count);
+        Grid.SetColumn(colors, 2);
+        Grid.SetRowSpan(colors, 3);
         foreach (FrameworkElement row in new FrameworkElement[] { ColorRow, MixRow, KeyboardExtraRow })
         {
             EditorRows.Children.Remove(row);
             colors.Children.Add(row);
         }
         EditorRows.Children.Add(colors);
+        KeyboardExtraRow.Children.Remove(PerKeyPanel);
+        PerKeyPanel.Visibility = Visibility.Collapsed;
+        PlaceInlineRow(PerKeyPanel, 0, 3);
+        EditorRows.Children.Add(PerKeyPanel);
         ColorLabel.Visibility = Visibility.Collapsed;
-        WideColorPresetPanel.Visibility = Visibility.Visible;
-        BuildWideColorPresets();
+        if (_keyboard && !_whiteBacklightOnly && !_wmiWhite)
+        {
+            RefreshKeyboardUi();
+        }
         if (Content is FrameworkElement root)
         {
             root.Margin = new Thickness(0);
@@ -398,39 +425,6 @@ public partial class LightEditorWindow : Window
         Grid.SetColumn(element, column);
         Grid.SetRow(element, row);
         element.Margin = new Thickness(6, 0, 6, 8);
-    }
-
-    private void BuildWideColorPresets()
-    {
-        WideColorPresetPanel.Children.Clear();
-        foreach (int index in WideColorPresetIndexes)
-        {
-            System.Drawing.Color color = ColorPickerWindow.PresetColors[index - 1];
-            Button preset = new()
-            {
-                Width = 22,
-                Height = 22,
-                Margin = new Thickness(0, 0, 5, 5),
-                Padding = new Thickness(0),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(color.A, color.R, color.G, color.B)),
-                BorderBrush = (System.Windows.Media.Brush)FindResource("CardBorderBrush"),
-                BorderThickness = new Thickness(index == _monochromeIndex ? 2 : 1),
-                ToolTip = $"#{color.R:X2}{color.G:X2}{color.B:X2}"
-            };
-            preset.Click += (_, _) =>
-            {
-                _colorArgb = color.ToArgb();
-                _usePresetColor = true;
-                _monochromeIndex = index;
-                foreach (Button swatch in WideColorPresetPanel.Children.OfType<Button>())
-                {
-                    swatch.BorderThickness = new Thickness(ReferenceEquals(swatch, preset) ? 2 : 1);
-                }
-                UpdateColorButton();
-                ScheduleAutoApply();
-            };
-            WideColorPresetPanel.Children.Add(preset);
-        }
     }
 
     internal bool PowerOn => PowerCheck.IsChecked == true;
@@ -528,6 +522,7 @@ public partial class LightEditorWindow : Window
         ColorRow.IsEnabled = on;
         MixRow.IsEnabled = on;
         KeyboardExtraRow.IsEnabled = on;
+        PerKeyPanel.IsEnabled = on;
         double dim = on ? 1.0 : 0.45;
         EffectRow.Opacity = dim;
         BrightnessRow.Opacity = brightnessEnabled ? 1.0 : 0.45;
@@ -535,6 +530,7 @@ public partial class LightEditorWindow : Window
         ColorRow.Opacity = dim;
         MixRow.Opacity = dim;
         KeyboardExtraRow.Opacity = dim;
+        PerKeyPanel.Opacity = dim;
     }
 
     private void ManualReset_Click(object sender, RoutedEventArgs e)
@@ -646,7 +642,7 @@ public partial class LightEditorWindow : Window
                     && (!keyboardBreathing || !firmwareSingleZone)
                     && KeyboardFirmwareEffects.IsSingleColorEffect(effect));
             ColorRow.Visibility = colorVisible ? Visibility.Visible : Visibility.Collapsed;
-            UpdateColorButton();
+            SyncColorPicker();
             RefreshKeyboardUi();
             return;
         }
@@ -684,7 +680,7 @@ public partial class LightEditorWindow : Window
                 : Visibility.Collapsed;
             MixRow.Visibility = Visibility.Collapsed;
         }
-        UpdateColorButton();
+        SyncColorPicker();
         RefreshKeyboardUi();
     }
 
@@ -741,6 +737,7 @@ public partial class LightEditorWindow : Window
         KeyboardExtraRow.Visibility = keyboard ? Visibility.Visible : Visibility.Collapsed;
         if (!keyboard)
         {
+            PerKeyPanel.Visibility = Visibility.Collapsed;
             return;
         }
         string effect = SelectedEffect;
@@ -866,31 +863,17 @@ public partial class LightEditorWindow : Window
         return best;
     }
 
-    private void UpdateColorButton()
+    private void SyncColorPicker()
     {
-        System.Drawing.Color c = System.Drawing.Color.FromArgb(_colorArgb);
-        Border swatch = new()
-        {
-            Width = 18,
-            Height = 18,
-            CornerRadius = new CornerRadius(5),
-            BorderBrush = (System.Windows.Media.Brush)FindResource("CardBorderBrush"),
-            BorderThickness = new Thickness(1),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(255, c.R, c.G, c.B)),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        TextBlock label = new()
-        {
-            Text = WpfStrings.L("自定义颜色", "Custom color"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0)
-        };
-        ColorButton.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children = { swatch, label }
-        };
-        ColorButton.ToolTip = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        _colorPicker?.SetColor(_colorArgb, _usePresetColor && _monochromeIndex > 0 ? _monochromeIndex : null);
+    }
+
+    private void OnColorPickerChanged(int argb, int? presetIndex)
+    {
+        _colorArgb = argb;
+        _usePresetColor = presetIndex.HasValue;
+        _monochromeIndex = presetIndex ?? 0;
+        ScheduleAutoApply();
     }
 
     private void Effect_Changed(object sender, SelectionChangedEventArgs e)
@@ -1023,47 +1006,6 @@ public partial class LightEditorWindow : Window
             return;
         }
         StatusText.Text = "欢迎模式灯效已触发";
-    }
-
-    private void Color_Click(object sender, RoutedEventArgs e)
-    {
-        if (_inline)
-        {
-            if (ColorPickerWindow.ChooseCustomColor(
-                FindColorPickerOwner(), System.Drawing.Color.FromArgb(_colorArgb)) is not System.Drawing.Color customColor)
-            {
-                return;
-            }
-            _colorArgb = customColor.ToArgb();
-            _usePresetColor = false;
-            _monochromeIndex = 0;
-            for (int slot = 0; slot < WideColorPresetPanel.Children.Count; slot++)
-            {
-                if (WideColorPresetPanel.Children[slot] is Button swatch)
-                    swatch.BorderThickness = new Thickness(1);
-            }
-            UpdateColorButton();
-            ScheduleAutoApply();
-            return;
-        }
-
-        ColorPickerWindow picker = CreateColorPicker(System.Drawing.Color.FromArgb(_colorArgb));
-        if (picker.ShowDialog() == true && picker.Result is System.Drawing.Color picked)
-        {
-            _colorArgb = picked.ToArgb();
-            _usePresetColor = picker.PresetIndex.HasValue;
-            _monochromeIndex = picker.PresetIndex ?? 0;
-            for (int slot = 0; slot < WideColorPresetPanel.Children.Count; slot++)
-            {
-                if (WideColorPresetPanel.Children[slot] is Button swatch)
-                {
-                    swatch.BorderThickness = new Thickness(
-                        _usePresetColor && WideColorPresetIndexes[slot] == _monochromeIndex ? 2 : 1);
-                }
-            }
-            UpdateColorButton();
-            ScheduleAutoApply();
-        }
     }
 
     private async void Apply_Click(object sender, RoutedEventArgs e)

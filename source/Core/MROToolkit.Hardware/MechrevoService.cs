@@ -181,7 +181,11 @@ public class MechrevoService
 		{
 			if (_hw.IsNucUmiFamily)
 			{
-				return NucPerformanceMode.TryReadVisualMode(out int nucMode) ? nucMode : -1;
+				if (_hw.UsesNucPerformanceMode)
+				{
+					return NucPerformanceMode.TryReadVisualMode(out int nucMode) ? nucMode : -1;
+				}
+				return TongfangEcControl.TryReadVisualMode(out int ecMode) ? ecMode : -1;
 			}
 			return (_hw.Wujie16ProSoftwareCustomActive || _hw.EmdoorSoftwareCustomActive) ? 3
 				: (_hw.IsIp3Mold || _hw.IsEmdoorEwmiMachine || _hw.UsesWujie16ProWmi) && _hw.OperatingMode < 0 ? -1 : OpToMode(_hw.OperatingMode);
@@ -562,12 +566,18 @@ public class MechrevoService
 				ModeChanged?.Invoke(mode);
 				return ModeSwitchResult.Ok;
 			}
-			if (hw != null && hw.IsNucUmiFamily && TongfangControlModeService.IsEcMode && !hw.IsGcuConnected)
+			if (hw != null && hw.UsesNucPerformanceMode && TongfangControlModeService.IsEcMode && !hw.IsGcuConnected)
 			{
 				if (mode == 3)
 				{
 					NucPerformanceMode.ClearExtremeMarker();
-					Logger.WriteLine("[nuc-mode] SwitchMode(3) 自定义档由本机参数承担，不写固件档位字节");
+					bool customStateOk = TongfangEcControl.TryApplyMode(3, out string customDetail,
+						includeVendorLighting: false, assumeFirmwareCustomSlot: true);
+					Logger.WriteLine($"[nuc-mode] SwitchMode(3) 仅切换自定义档状态 ⇒ {customStateOk} · {customDetail}");
+					if (!customStateOk)
+					{
+						return ModeSwitchResult.Failed;
+					}
 					ModeControl.SyncExternalModeStatic(mode);
 					ModeChanged?.Invoke(mode);
 					return ModeSwitchResult.Ok;
@@ -592,14 +602,15 @@ public class MechrevoService
 			}
 			if (hw != null && TongfangControlModeService.IsEcMode && !hw.IsGcuConnected)
 			{
-				bool ecOk = TongfangEcControl.TryApplyMode(mode, out string ecDetail);
+				bool ecOk = TongfangEcControl.TryApplyMode(mode, out string ecDetail,
+					assumeFirmwareCustomSlot: hw.IsNucUmiFamily);
 				Logger.WriteLine($"[tongfang-ec] SwitchMode({mode}) 本地 EC ⇒ {ecOk} · {ecDetail}");
 				if (ecOk)
 				{
 					// 切档已由 EC 回读确认（TryApplyMode 内部对过 mode 字节）⇒ 回填字段，别让它停在 -1。
 					if (TongfangEcControl.TryReadVisualMode(out int ecVisualMode))
 					{
-						hw.NoteEcOperatingMode(ecVisualMode);
+						hw.NoteEcOperatingMode((int)PowerModeMapping.FromVisualMode(ecVisualMode));
 					}
 					ModeControl.SyncExternalModeStatic(mode);
 					ModeChanged?.Invoke(mode);

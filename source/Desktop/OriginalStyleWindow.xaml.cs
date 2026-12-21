@@ -209,6 +209,7 @@ public partial class OriginalStyleWindow : Window
         // 无界这类机型即使后端没就绪（EC-only 首页）也没有固件自定义槽位：按静态身份兜一层。
         || HasNoFirmwareCustomSlot();
     private long _lastPerfKeyOsdTick;
+    private int _perfKeyBusy;
     private long _lastSwitchModeOsdTick;
     private int _lastKeyboardBrightnessOsd = -2;
     /// <summary>上一次已按模式套用过风扇档的模式 id（用于“切档时套用各自记忆”）。</summary>
@@ -560,7 +561,7 @@ public partial class OriginalStyleWindow : Window
             }
             if (MROToolkit.Desktop.Services.WpfBackend.GcuWarmupActive && MROToolkit.Desktop.Services.WpfBackend.GcuConnectedNow)
             {
-                // 预热期（首次装载 GCU / 带 GCU 包装 LM / 从 EC 切回 GCU）功能位可能还没报齐，
+                // 预热期（首次装载 GCU / 带 GCU 包装 MRT / 从 EC 切回 GCU）功能位可能还没报齐，
                 // 下发失败多为「功能未就绪」，不弹错误提示，只留日志。
                 //  只对「GCU 已连上」的预热期生效；连不上不适用预热。
                 Logger.WriteLine("[gcu-warmup] 预热期抑制错误 Toast（" + MROToolkit.Desktop.Services.WpfBackend.GcuWarmupReason + "）：" + message);
@@ -617,7 +618,7 @@ public partial class OriginalStyleWindow : Window
         _trayIcon.SilentTurboRequested += () => _ = TraySilentTurboAsync();
         Loaded += (_, _) => RestoreOverlayVisible();
         // 最小化/失焦时释放鼠标捕获：否则最小化前拖过悬浮窗/滑块，
-        // 左键会被隐藏窗口一直捕获，桌面程序点不动，直到再次打开 LM。
+        // 左键会被隐藏窗口一直捕获，桌面程序点不动，直到再次打开 MRT。
         Deactivated += (_, _) => ReleaseAllMouseCapture();
         StateChanged += (_, _) =>
         {
@@ -1009,7 +1010,7 @@ public partial class OriginalStyleWindow : Window
         int modeRequest = ++_modeRequestId;
         try
         {
-            bool nucMini = fromMini && WpfBackend.MachineIsNucUmiFamily;
+            bool nucMini = fromMini && WpfBackend.MachineUsesNucPerformanceMode;
             bool emdoorSoftwareCustom = WpfBackend.MachineIsEmdoorEwmi;
             bool wujie16ProSoftwareCustom = WpfBackend.MachineIsWujie16Pro;
             bool softwareCustom = emdoorSoftwareCustom || wujie16ProSoftwareCustom;
@@ -1028,11 +1029,6 @@ public partial class OriginalStyleWindow : Window
             {
                 try
                 {
-                    if (nucMini)
-                    {
-                        perf.NotifyExternalSwitch(id);
-                        return;
-                    }
                     MROToolkit.Mode.PerfApplyOutcome? outcome = await perf.ActivateAsync(id, "wpf-mode-button", forceParameters: true);
                     if (outcome?.ModeSwitched == true) return;
                 }
@@ -1040,6 +1036,11 @@ public partial class OriginalStyleWindow : Window
                 {
                     Logger.WriteLine("[perfmode] 切换自定义档失败：" + ex.Message);
                 }
+            }
+            if (WpfBackend.MachineIsNucUmiFamily)
+            {
+                // NUC/UMI 自定义档没有独立的固件档位切换，参数下发失败时不能再用档位命令假装成功。
+                return;
             }
             if (softwareCustom)
             {
@@ -2593,6 +2594,28 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         }
         ShowCompactWindow();
     }
+
+    private static void BringWindowToForeground(Window window)
+    {
+        window.Activate();
+        nint handle = new WindowInteropHelper(window).Handle;
+        if (handle == 0)
+        {
+            return;
+        }
+        ShowWindow(handle, 9);
+        BringWindowToTop(handle);
+        SetForegroundWindow(handle);
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetForegroundWindow(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint hWnd, int command);
 
     internal void ShowMainFromExternal()
     {
@@ -4415,7 +4438,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             SetTongfang30PreviewMode(mode);
             return;
         }
-        bool nucDirect = WpfBackend.MachineIsNucUmiFamily;
+        bool nucDirect = WpfBackend.MachineUsesNucPerformanceMode;
         if (nucDirect)
         {
             // NUC/UMI 按硬件回读更新高亮。
@@ -4630,7 +4653,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 && perf?.UsesSharedGpuOverclock(mode) != true;
             UpdateMiniGpuOverclock(_backendProbe?.GpuOcSupported == true);
             _wideWindow?.UpdateWideGpuOverclock();
-            bool nucDirect = IsNucLike();
+            bool nucDirect = UsesNucPerformanceMode();
             bool xingyaoDirect = mode != 3
                 && XingyaoPerfApplicable();
             int result;
@@ -4692,7 +4715,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 else if (EcLocalControl
                     && _backendProbe?.Hw != null
                     && !MROToolkit.Desktop.Services.WpfBackend.MachineIsBaolongda
-                    && !MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily
+                    && !UsesNucPerformanceMode()
                     && await ApplyEcLocalModeAsync(mode))
                 {
                     // GCU 内置档由固件表接管：不要套用 NUC/UMI 那套默认功耗表，
@@ -4774,7 +4797,9 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 }
                 // 非 GCU 机型（NUC/UMI/星耀/宝龙达）也按 UI 档位直接兜底一次；
                 // 不依赖 PerfModeStore 里是否能 Find 到 active id。
-                if (!sharedBuiltIn && mode is 0 or 1 or 2)
+				// 极致狂暴与狂暴同走「高性能电源」，是否真的改电源模式仍由联动开关决定。
+				if (!sharedBuiltIn
+					&& (mode is 0 or 1 or 2 || (mode == NucExtremeVisualMode && UsesNucPerformanceMode())))
                 {
                     perf?.ApplyWindowsPowerOverlayForUiMode(mode, silentTurbo == true);
                 }
@@ -4835,7 +4860,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             return -1;
         }
         // NUC/UMI 的内置档与同方不同（没有静音狂暴），档位 ID 换算必须走 NUC 自己的表。
-        if (IsNucLike())
+        if (UsesNucPerformanceMode())
         {
             return MROToolkit.Desktop.Services.WpfBackend.NucVisualForModeId(id);
         }
@@ -4859,13 +4884,16 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         return hw != null && (MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily);
     }
 
+    private static bool UsesNucPerformanceMode() =>
+        MROToolkit.Desktop.Services.WpfBackend.MachineUsesNucPerformanceMode;
+
     /// <summary>外部性能键切到内置档时，清掉仍残留的自定义显示态。</summary>
     private static void ClearStaleCustomDisplay(BackendProbe probe, string reason)
     {
         try
         {
-            // NUC/UMI 的自定义档有独立门控位，退出自定义统一由 SyncNucExternalMode 跟随回读处理。
-            if (IsNucLike())
+            // 无固件狂暴档的 NUC/UMI 专用路径由 SyncNucExternalMode 跟随回读处理。
+            if (UsesNucPerformanceMode())
             {
                 return;
             }
@@ -5047,7 +5075,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             int hwLevel = current <= 4 ? current : (current < 0 ? 1 : Math.Clamp((int)Math.Round(current / 25.0), 0, 4));
             //  HID 写入后 hw.KeyboardBrightness 不一定会立刻回读；
             // 若每次都从硬件值重算，会 100%→0 反复横跳，表现为永远 0/4。
-            // 用 LM 上一次实际下发的档位作为循环基准。
+            // 用 MRT 上一次实际下发的档位作为循环基准。
             int level = _lastKbdHotkeyLevel >= 0 ? _lastKbdHotkeyLevel : hwLevel;
             if (nucCycle)
             {
@@ -5480,11 +5508,15 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         };
     }
 
-    /// <summary>NUC/UMI 外部性能键改变 EC 模式后，把 LM 的活动档同步回 EC 真值。</summary>
+    /// <summary>NUC/UMI 外部性能键改变 EC 模式后，把 MRT 的活动档同步回 EC 真值。</summary>
     private void SyncNucExternalMode(int? sampledMode)
     {
         try
         {
+            if (!UsesNucPerformanceMode())
+            {
+                return;
+            }
             if (sampledMode is not int ecMode || _modeSwitchInFlight || _pendingMode >= 0)
             {
                 return;
@@ -5526,6 +5558,8 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 return;
             }
             Logger.WriteLine("[nuc-mode] 外部按键/EC 模式=" + ecMode + " ⇒ 同步活动档 " + active + " -> " + id);
+            MROToolkit.Diagnostics.DiagnosticPerfKeyTrace.Record(
+                "外部改档 · EC=" + ecMode + " · 记忆=" + active + " -> " + id);
             MROToolkit.Mode.PerfModeService.Instance?.NotifyExternalSwitch(id);
             MROToolkit.Mode.PerfModeService.Instance?.ApplyWindowsPowerOverlayForActiveMode();
         }
@@ -5540,9 +5574,8 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
     {
         try
         {
-            // NUC/UMI 的自定义档有自己的回读与外部按键同步（SyncNucExternalMode），
-            // 通用 EC 回读会把 0x7AB 的低位当成内置档，导致刚应用的自定义被改回平衡。
-            if (MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily)
+            // 无固件狂暴档的 NUC/UMI 专用路径有独立回读与外部按键同步（SyncNucExternalMode）。
+            if (UsesNucPerformanceMode())
             {
                 _lastEcOnlyVisual = -1;
                 return;
@@ -5664,9 +5697,9 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         {
             return visualMode;
         }
-        // NUC/UMI 的自定义档由 0x7AB bit4 门控直接表达，不存在同方那种退出自定义后
-        // 门控被固件重新锁存的问题；按记忆改显示反而会把真实的自定义档盖成内置档。
-        if (IsNucLike())
+        // 无固件狂暴档的 NUC/UMI 专用路径由 0x7AB bit4 门控直接表达，不存在同方那种
+        // 退出自定义后门控被固件重新锁存的问题；按记忆改显示反而会盖掉真实自定义档。
+        if (UsesNucPerformanceMode())
         {
             return visualMode;
         }
@@ -5708,9 +5741,9 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 ?? MROToolkit.Mode.ModeSettings.ActiveModeId);
         }
 
-        // NUC/UMI：内置档只认 NucPerformanceMode 的解码（0x7AB 低 4 位档位 + bit4 自定义门控），
-        // 不走同方的 clamp/模式字节表，也不套同方自定义门控残留的显示兜底。
-        if (IsNucLike())
+        // 无固件狂暴档的 NUC/UMI 专用路径：内置档只认 NucPerformanceMode 的解码
+        //（0x7AB 低 4 位档位 + bit4 自定义门控），不走同方的 clamp/模式字节表。
+        if (UsesNucPerformanceMode())
         {
             string? nucDisplayedId = MROToolkit.Mode.PerfModeService.Instance?.DisplayedModeId
                 ?? MROToolkit.Mode.ModeSettings.ActiveModeId;
@@ -5925,6 +5958,13 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
 
     private async void OnPerformanceKeyPressed()
     {
+        // 连按时会并发进来：去抖挡不住两条相隔约 350 ms 的事件，而单条处理里还有 400 ms
+        // 观察窗口，两条会基于同一个旧档位各算一次目标档，表现为少跳一档。
+        if (Interlocked.Exchange(ref _perfKeyBusy, 1) != 0)
+        {
+            Logger.WriteLine("[perfkey] 上一次按键处理还没结束 ⇒ 忽略这次事件");
+            return;
+        }
         try
         {
             BackendProbe? probe = _backendProbe;
@@ -5933,7 +5973,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 return;
             }
             var hw = probe.Hw;
-            bool nuc = IsNucLike();
+            bool nuc = UsesNucPerformanceMode();
 
             if (await TryHandlePerformanceKeyOverrideAsync())
             {
@@ -6004,21 +6044,45 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 }
                 int after = ResolveDisplayMode(probe);
                 bool ecAfterOk = WpfBackend.NucReadMode(out int ecAfter);
-                bool ecChanged = ecAfterOk && ecBeforeOk && ecAfter != ecBefore;
-                // 固件只要真的切了档（不一定是预测的 next，也可能是自定义档），
-                // 就跟随实际档位出 OSD，不再主动覆盖固件结果。
-                if ((after >= 0 && after != before) || ecChanged)
+                // AP 位由本程序持有时按键归本程序：固件随按键自己改的那一档不参与判定，
+                // 一律按本机五档顺序下发目标档（否则只会走成固件的静音/平衡/狂暴三档）。
+                bool apOwned = WpfBackend.TongfangEcApNotifyActive;
+                if (apOwned)
                 {
-                    SyncNucExternalMode(ecAfterOk ? ecAfter : null);
-                    int visual = after >= 0 ? after : (ecAfter == 1 ? 1 : (ecAfter == 2 ? 2 : 0));
-                    OsdService.Show(string.Empty, WpfStrings.OsdPerformance, ModeOsdName(visual));
-                    RefreshFromBackend();
-                    _wideWindow?.RefreshFromOwner();
-                    Logger.WriteLine("[perfkey] NUC 固件已切档 " + before + " -> " + visual + " ⇒ 只同步界面 + OSD");
-                    return;
+                    MROToolkit.Diagnostics.DiagnosticPerfKeyTrace.Record(
+                        "AP 接管=是 · 按键前=" + before + " · 目标=" + next + " · 固件自切=" + after);
+                    if (after == next)
+                    {
+                        SyncNucExternalMode(ecAfterOk ? ecAfter : null);
+                        OsdService.Show(string.Empty, WpfStrings.OsdPerformance, ModeOsdName(next));
+                        RefreshFromBackend();
+                        _wideWindow?.RefreshFromOwner();
+                        Logger.WriteLine("[perfkey] NUC 已接管 AP 位 · 固件已落在目标档 " + next + " ⇒ 只同步界面 + OSD");
+                        return;
+                    }
+                    Logger.WriteLine("[perfkey] NUC 已接管 AP 位 ⇒ 按键前=" + before + " 目标=" + next
+                        + " 固件自切=" + after + " ⇒ 按本机顺序下发目标档");
                 }
-                // 情况 B：按键只发出 ACPI 事件、EC 模式没变 ⇒ LM 主动切一档。
-                Logger.WriteLine("[perfkey] 按键后 EC 模式未变（before=" + before + " next=" + next + "）⇒ 主动切档");
+                else
+                {
+                    // 没接管 AP 位：按键归固件，跟随它切到的档位，不覆盖固件结果。
+                    bool ecChanged = ecAfterOk && ecBeforeOk && ecAfter != ecBefore;
+                    if ((after >= 0 && after != before) || ecChanged)
+                    {
+                        SyncNucExternalMode(ecAfterOk ? ecAfter : null);
+                        int visual = after >= 0 ? after : (ecAfter == 1 ? 1 : (ecAfter == 2 ? 2 : 0));
+                        MROToolkit.Diagnostics.DiagnosticPerfKeyTrace.Record(
+                            "AP 接管=否 · 按键前=" + before + " · 固件切到=" + visual + " ⇒ 跟随固件");
+                        OsdService.Show(string.Empty, WpfStrings.OsdPerformance, ModeOsdName(visual));
+                        RefreshFromBackend();
+                        _wideWindow?.RefreshFromOwner();
+                        Logger.WriteLine("[perfkey] NUC 未接管 AP 位 ⇒ 跟随固件 " + before + " -> " + visual);
+                        return;
+                    }
+                    Logger.WriteLine("[perfkey] NUC 未接管 AP 位 · 固件未改档 ⇒ 按目标 " + next + " 下发");
+                    MROToolkit.Diagnostics.DiagnosticPerfKeyTrace.Record(
+                        "AP 接管=否 · 按键前=" + before + " · 固件未改档 · 按目标=" + next + " 下发");
+                }
                 if (next == 3)
                 {
                     await ActivateCustomModeAsync();
@@ -6029,18 +6093,22 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 return;
             }
 
-            // GCU 游戏本：按键由固件/GCU 自己处理，LM 只观察。
+            // GCU 游戏本：按键由固件/GCU 自己处理，MRT 只观察。
             // 不再在这里开 5s 取样循环——ModeChanged 和 300ms 轮询会负责 OSD，
             // 避免按键后长时间占用后台任务、也避免连按时多个循环抢 ResolveDisplayMode。
             ClearStaleCustomDisplay(probe, "按下性能键");
             _lastObservedGcuRawMode = probe.CurrentMode;
             _lastObservedGcuMode = ResolveDisplayMode(probe);
-            Logger.WriteError("[perfkey] GCU 按键交给 GCU/ModeChanged+轮询观察（当前=" + _lastObservedGcuMode + "）");
+            Logger.WriteLine("[perfkey] GCU 按键交给 GCU/ModeChanged+轮询观察（当前=" + _lastObservedGcuMode + "）");
 
         }
         catch (Exception ex)
         {
             Logger.WriteLine("[perfkey] 切档失败：" + ex.Message);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _perfKeyBusy, 0);
         }
     }
 
@@ -7327,7 +7395,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             Logger.WriteLine($"[charge-route] 无极限充=ON ⇒ mode={mode} 走 EC 路 ok={sliderOk}");
             return;
         }
-        // GCU 路固定走 GCU 的 BatteryProtection（旧 LM 默认三档行为），
+        // GCU 路固定走 GCU 的 BatteryProtection（旧 MRT 默认三档行为），
         // 不因 _services 存在就改走 DashboardCommands/EC 侧。
         bool modeEcThree = (modeGcu || modeLocalEc || IsEcLocalRoute)
             && !modeBaolongda
@@ -7446,7 +7514,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             try
             {
                 string key = kind == MROToolkit.Helpers.RadioSwitchKind.Wifi ? "wifi" : "bt";
-                // 首次快照只用于基线，避免 LM 启动时弹“Wi-Fi/蓝牙已开”的 OSD。
+                // 首次快照只用于基线，避免 MRT 启动时弹“Wi-Fi/蓝牙已开”的 OSD。
                 if (!_radioOsdPrimed.Add(kind))
                 {
                     OsdService.ShowQuickSwitch(key, on);
@@ -8238,7 +8306,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             string? activeMode = MROToolkit.Mode.ModeSettings.ActiveModeId;
             AppServices? services = _services;
             bool sampleExternalMode = !_modeSwitchInFlight && _pendingMode < 0;
-            bool sampleNucMode = sampleExternalMode && IsNucLike();
+            bool sampleNucMode = sampleExternalMode && UsesNucPerformanceMode();
             bool sampleEcMode = sampleExternalMode && IsEcModeActive && !link.GcuConnected
                 && WpfBackend.SyncEcModeVisual && !WpfBackend.TongfangEcSelfWroteRecently(3000);
             bool sampleEcDisplayMode = route == BackendRoute.Ec && WpfBackend.SyncEcModeVisual;
@@ -8325,7 +8393,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         // NUC/UMI 的显示档由 ResolveDisplayModeRaw 统一解出（含极致狂暴标记），
         // 不能再用原始 EC 视觉档覆盖它。
         int? ecDisplayMode = sampleEcDisplayMode
-            && !IsNucLike()
+            && !UsesNucPerformanceMode()
             && !(activeMode?.StartsWith("custom", StringComparison.OrdinalIgnoreCase) == true && LocalOnlyCustomMachine)
             && WpfBackend.TongfangEcTryReadVisualMode(out int ecDisplay) ? ecDisplay : null;
         int currentGpu = probe.CurrentGpuMode;
@@ -8412,7 +8480,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             // 显卡模式/核显省电状态的读取走 ACPI/WMI，单次 0.2~0.3 秒：
             // ① 核显机型（没有显卡模式可切）根本不读 —— 那行本来就不会显示，读了纯属白花时间；
             // ② 能切的机器也不必频繁读：模式只会因为用户/其它程序切档而变化，按 30 秒兜底轮询，
-            //    真正的切换动作发生在 LM 自己手里，那些路径会直接调 VisualiseIgpuSaving 立即刷新。
+            //    真正的切换动作发生在 MRT 自己手里，那些路径会直接调 VisualiseIgpuSaving 立即刷新。
             bool gpuModeSwitchable = snapshot.GpuModeSwitchable;
             if ((gpuModeSwitchable || UiQaShowAll.Enabled)
                 && Environment.TickCount64 - _lastIgpuVisualMs >= 30000)
@@ -8515,8 +8583,8 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         if (lightingRevision == _lightingUiRevision) RenderLightingSwitches(snapshot.Lighting);
         if (snapshot.RefreshRates is { } refreshRates) RenderRefreshRateState(refreshRates.Current, refreshRates.Rates);
         RefreshPerfConfigVisibility();
-        // 能力位是异步到达的；每次刷新都重新确认 NUC 第三档可见，避免只显示静音/平衡。
-        if (MROToolkit.Desktop.Services.WpfBackend.MachineIsIntelNuc)
+        // 无固件狂暴档的 NUC/UMI 走专用路径：能力位异步到达时仍要保持三档与极致狂暴入口可见。
+        if (UsesNucPerformanceMode())
         {
             if (!_modeSwitchInFlight && TurboModeButton.Visibility != Visibility.Visible)
             {
@@ -9681,12 +9749,12 @@ hasKeyboard = false;
                 CustomModeButton.ToolTip = tip;
                 ToolTipService.SetShowOnDisabled(CustomModeButton, true);
             }
-            ExtremeModeButton.Visibility = MROToolkit.Desktop.Services.WpfBackend.MachineIsIntelNuc ? Visibility.Visible : Visibility.Collapsed;
+            ExtremeModeButton.Visibility = UsesNucPerformanceMode() ? Visibility.Visible : Visibility.Collapsed;
             ApplyModeSegmentDensity();
             // 原版只保证静音/平衡；部分 30 系机型没有狂暴档 ⇒ 隐藏狂暴按钮，30 系配置行随之隐藏。
-            // 仅 Intel NUC/UMI 控制台在 TurboModeSupport=0 时仍提供三档；
+            // 无固件狂暴档的 NUC/UMI 走专用路径时仍提供三档；
         // LNL 无界/星耀等办公本如果上报不支持狂暴，必须继续隐藏，不能强制显示。
-        bool vendorNucModes = MROToolkit.Desktop.Services.WpfBackend.MachineIsIntelNuc
+        bool vendorNucModes = UsesNucPerformanceMode()
             && !MROToolkit.Desktop.Services.WpfBackend.MachineIsWujieSmuApu
             && !MROToolkit.Desktop.Services.WpfBackend.MachineIsSmuCustomApu;
         TurboModeButton.Visibility = (ShouldShowTurboMode(caps) || vendorNucModes || HasNoFirmwareCustomSlot())
@@ -12190,7 +12258,7 @@ return;
         _ = ReconcileLightingPowerAsync();
         // 统一配置：宝龙达/同方/EC/NUC 都走同一把开关与同一个计时器，关了就是全通道都不关灯。
         int timeoutSeconds = UsesIp3Lighting ? 0 : WideLightIdleSeconds();
-        // HID 单键和四分区由 LM 计时，GCU 连上后关闭它的共享计时器。
+        // HID 单键和四分区由 MRT 计时，GCU 连上后关闭它的共享计时器。
         if (WpfBackend.MachineGcuConnected
             && !WpfBackend.EcModeActive
             && _services?.Lighting.UseSoftwareLightIdleTimer() != true
@@ -12198,7 +12266,7 @@ return;
         {
             ReconcileGcuLightIdleTimer(timeoutSeconds);
         }
-        // 亚分钟选项由 LM 软件计时；1s tick 保证“20秒”实际落在 20~21s，而不是 2s tick 拖到 22s+。
+        // 亚分钟选项由 MRT 软件计时；1s tick 保证“20秒”实际落在 20~21s，而不是 2s tick 拖到 22s+。
         TimeSpan desiredTick = timeoutSeconds > 0 && timeoutSeconds < 60
             ? TimeSpan.FromSeconds(1)
             : TimeSpan.FromSeconds(2);
@@ -14012,7 +14080,7 @@ return;
         }
         if (_wideWindow?.IsVisible == true)
         {
-            _wideWindow.Activate();
+            BringWindowToForeground(_wideWindow);
             return;
         }
         _wideOpening = true;
@@ -14042,7 +14110,7 @@ return;
                 _wideWindow.WindowState = WindowState.Normal;
             }
             _wideWindow.Show();
-            _wideWindow.Activate();
+            BringWindowToForeground(_wideWindow);
             _wideWindow.RefreshFromOwner();
         }
         finally
@@ -14070,7 +14138,7 @@ return;
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Show();
         PositionCompactAtTaskbar();
-        Activate();
+        BringWindowToForeground(this);
     }
 
     private void ShowSettings()

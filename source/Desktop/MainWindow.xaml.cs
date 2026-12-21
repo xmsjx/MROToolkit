@@ -127,6 +127,9 @@ public partial class MainWindow : Window
     private FrameworkElement? _keyboardCardEditableBody;
     private Button? _keyboardConsoleButton;
     private bool _keyboardSourceSwitching;
+    private string? _activeLightingTopic;
+    private readonly Dictionary<string, Border> _lightingCardsByTopic = new();
+    private readonly List<ToggleButton> _lightingTypeButtons = new();
 
     internal MainWindow(OriginalStyleWindow? owner = null, BackendProbe? probe = null)
     {
@@ -209,6 +212,7 @@ public partial class MainWindow : Window
             if (_owner != null) _owner.BackendReady -= OnBackendReady;
             ReleasePageView("fan");
             ReleasePageView("custom");
+            ReleasePageView("settings");
             ReleaseLightingEditors();
             if (_switchingToMini || _owner == null)
             {
@@ -699,7 +703,6 @@ public partial class MainWindow : Window
         FontFamily glyphFont = new("Segoe MDL2 Assets");
         FontFamily textFont = (FontFamily)Application.Current.Resources["AppFontFamily"];
         UpdateNavItems();
-        SetDockNavContent(NavDockOverlay, _navCollapsed, "\uE8A7", WpfStrings.MainWindow_Text_4, glyphFont, textFont);
         SetDockNavContent(NavDockSettings, _navCollapsed, "\uE713", WpfStrings.InlineOverlayTitle_Text, glyphFont, textFont);
         SetDockNavContent(NavDockSponsor, _navCollapsed, "\uEB51", WpfStrings.MainWindow_Text_3, glyphFont, textFont);
         SetDockNavContent(NavDockDiag, _navCollapsed, "\uE9D9", WpfStrings.MainWindow_Text_2, glyphFont, textFont);
@@ -1156,6 +1159,7 @@ public partial class MainWindow : Window
             EnsureSwitchesView();
             RefreshMoreSwitches();
         }
+        else if (page == "settings") EnsureSettingsView();
         // 切到屏幕页时立即按连接状态门控一次（页面按需创建时 BuildScreenControls 也会做）
         if (page == "screen") UpdateScreenBackendGating();
         if (page is "custom" or "fan") RefreshCustomModeEditor();
@@ -1167,7 +1171,8 @@ public partial class MainWindow : Window
         CustomHost.Visibility = page == "custom" ? Visibility.Visible : Visibility.Collapsed;
         FanHost.Visibility = page == "fan" ? Visibility.Visible : Visibility.Collapsed;
         SwitchesHost.Visibility = page == "switches" ? Visibility.Visible : Visibility.Collapsed;
-        Button[] navs = { NavHome, NavScreen, NavLighting, NavCustom, NavFan, NavSwitches };
+        SettingsHost.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
+        Button[] navs = { NavHome, NavScreen, NavLighting, NavCustom, NavFan, NavSwitches, NavDockSettings };
         foreach (Button nav in navs)
         {
             bool active = string.Equals(nav.Tag as string, page, StringComparison.Ordinal);
@@ -1182,8 +1187,10 @@ public partial class MainWindow : Window
             "custom" => WpfStrings.WideCustomPerformance,
             "fan" => WpfStrings.WideFanCurve,
             "switches" => WpfStrings.NavSwitches_Content,
+            "settings" => WpfStrings.InlineOverlayTitle_Text,
             _ => WpfStrings.PageStatusReady
         };
+        if (page == "settings") _settingsWindow?.OnEmbeddedActivated();
     }
 
     private void EnsureWideSilentTurboButton(bool visible)
@@ -2479,7 +2486,6 @@ public partial class MainWindow : Window
         try
         {
             CalibrationStartupSwitch.IsChecked = AppConfig.Is("calib_apply_on_startup");
-            CalibrationCustomSwitch.IsChecked = AppConfig.Is("calib_custom_on");
             RefreshIccList();
         }
         finally
@@ -2490,7 +2496,7 @@ public partial class MainWindow : Window
 
     private void RefreshIccList()
     {
-        CalibrationIccCombo.IsEnabled = AppConfig.Is("calib_custom_on");
+        CalibrationIccCombo.IsEnabled = CalibrationIccCombo.Items.Count > 0;
         CalibrationIccCombo.Items.Clear();
         foreach (string name in IccHelper.ListCustomIccFiles().Where(file => !IccHelper.IsFactoryIcc(file)))
         {
@@ -2546,37 +2552,6 @@ public partial class MainWindow : Window
         AppConfig.Flush();
     }
 
-    private async void CalibrationCustomSwitch_Click(object sender, RoutedEventArgs e)
-    {
-        if (_syncingCalibrationUi) return;
-        bool on = CalibrationCustomSwitch.IsChecked == true;
-        AppConfig.Set("calib_custom_on", on ? 1 : 0);
-        AppConfig.Flush();
-        if (on)
-        {
-            _syncingCalibrationUi = true;
-            try
-            {
-                RefreshIccList();
-            }
-            finally
-            {
-                _syncingCalibrationUi = false;
-            }
-        }
-        CalibrationIccCombo.IsEnabled = on;
-        if (!on)
-        {
-            await Task.Run(IccHelper.ClearAllIcc);
-            if (AppConfig.Get("calib_mode") == 999)
-            {
-                AppConfig.Set("calib_mode", 1);
-                AppConfig.Flush();
-            }
-        }
-        _owner?.NotifyCustomCalibrationChanged();
-    }
-
     private async void CalibrationIccCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_syncingCalibrationUi || CalibrationIccCombo.SelectedItem is not string name) return;
@@ -2592,7 +2567,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void CalibrationImportIcc_Click(object sender, RoutedEventArgs e)
+    private async void CalibrationImportIcc_Click(object sender, RoutedEventArgs e)
     {
         OpenFileDialog dialog = new()
         {
@@ -2620,6 +2595,13 @@ public partial class MainWindow : Window
         finally
         {
             _syncingCalibrationUi = false;
+        }
+        if (ScreenCalibrationToggle.IsChecked == true && _owner != null)
+        {
+            if (!await _owner.SetLocalCalibrationEnabledAsync(true))
+            {
+                StatusText.Text = WpfStrings.DisplayCalibrationFailed;
+            }
         }
     }
 
@@ -3770,6 +3752,9 @@ public partial class MainWindow : Window
         // 先把旧卡的合并计时器停掉再拆 UI，避免旧卡 pending 的 slider 值在重建后补发
         ReleaseLightingEditors();
         LightingCardsGrid.Children.Clear();
+        _lightingCardsByTopic.Clear();
+        _lightingTypeButtons.Clear();
+        if (LightingTypePanel != null) LightingTypePanel.Children.Clear();
         _keyboardCardEditableBody = null;
         _keyboardConsoleButton = null;
         BuildLightingGlobalControls();
@@ -3853,6 +3838,7 @@ public partial class MainWindow : Window
         bool legacySync = hasSync;
         hasHinge = _owner?.ResolveLightChannelForMini("HidLightbar_Hinge/Ctrl", legacyHinge) ?? legacyHinge;
         hasSync = _owner?.ResolveLightChannelForMini("HidLightbar_Sync/Ctrl", legacySync) ?? legacySync;
+        var availableChannels = new List<(string Topic, string Title, (string Effect, string Name)[] Effects, bool HidKeyboard, bool WhiteKeyboard)>();
         foreach ((string topic, string title, (string Effect, string Name)[] effects) in channels)
         {
             bool supported = topic switch
@@ -3866,13 +3852,90 @@ public partial class MainWindow : Window
             if (effects.Length > 0 && supported)
             {
                 bool isKeyboard = string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal);
-                LightingCardsGrid.Children.Add(BuildLightCard(
-                    topic,
-                    title,
-                    effects,
-                    hidKeyboard: isKeyboard && hidKeyboard,
-                    whiteKeyboard: isKeyboard && whiteKeyboard));
+                availableChannels.Add((topic, title, effects, isKeyboard && hidKeyboard, isKeyboard && whiteKeyboard));
             }
+        }
+        if (availableChannels.Count == 0)
+        {
+            _activeLightingTopic = null;
+            if (LightingTypeBar != null) LightingTypeBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_activeLightingTopic == null || !availableChannels.Any(item => string.Equals(item.Topic, _activeLightingTopic, StringComparison.Ordinal)))
+        {
+            _activeLightingTopic = availableChannels[0].Topic;
+        }
+        if (LightingTypePanel != null)
+        {
+            foreach (var channel in availableChannels)
+            {
+                ToggleButton button = new()
+                {
+                    Content = channel.Title,
+                    Tag = channel.Topic,
+                    Style = (Style)FindResource("SegmentButton"),
+                    Padding = new Thickness(10, 4, 10, 4),
+                    Margin = new Thickness(0, 0, 6, 3),
+                    IsChecked = string.Equals(channel.Topic, _activeLightingTopic, StringComparison.Ordinal)
+                };
+                button.Click += LightingType_Click;
+                LightingTypePanel.Children.Add(button);
+                _lightingTypeButtons.Add(button);
+            }
+            if (LightingTypeBar != null) LightingTypeBar.Visibility = Visibility.Visible;
+        }
+        foreach (var channel in availableChannels)
+        {
+            Border card = BuildLightCard(
+                channel.Topic,
+                channel.Title,
+                channel.Effects,
+                hidKeyboard: channel.HidKeyboard,
+                whiteKeyboard: channel.WhiteKeyboard);
+            card.Style = null;
+            card.Background = Brushes.Transparent;
+            card.BorderThickness = new Thickness(0);
+            card.Padding = new Thickness(0);
+            card.Margin = new Thickness(0);
+            card.Visibility = string.Equals(channel.Topic, _activeLightingTopic, StringComparison.Ordinal)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            _lightingCardsByTopic[channel.Topic] = card;
+            LightingCardsGrid.Children.Add(card);
+        }
+    }
+
+    private void LightingType_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton button || button.Tag is not string topic)
+        {
+            return;
+        }
+        if (!_lightingCardsByTopic.ContainsKey(topic))
+        {
+            RefreshLightingTypeSelection();
+            return;
+        }
+        _activeLightingTopic = topic;
+        if (_inlineLightEditorWindow != null)
+        {
+            RebuildLightingCards();
+            return;
+        }
+        foreach ((string key, Border card) in _lightingCardsByTopic)
+        {
+            card.Visibility = string.Equals(key, topic, StringComparison.Ordinal)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        RefreshLightingTypeSelection();
+    }
+
+    private void RefreshLightingTypeSelection()
+    {
+        foreach (ToggleButton button in _lightingTypeButtons)
+        {
+            button.IsChecked = string.Equals(button.Tag as string, _activeLightingTopic, StringComparison.Ordinal);
         }
     }
 
@@ -4037,6 +4100,7 @@ public partial class MainWindow : Window
         Action<string>? updateEffectUi = null;
         bool lightUiSyncing = false;
         StackPanel colorSection = new();
+        InlineColorPicker colorPicker = new();
         StackPanel mixSection = new();
         WrapPanel mixPanel = new();
         StackPanel breathSection = new();
@@ -4085,11 +4149,17 @@ public partial class MainWindow : Window
             _ = ApplyLightCardAsync(topic, selectedEffect, sliderRef!, speedRef!, colorArgb, mixColors, breathingIndex, manualIndexes, powerRef?.IsChecked == true, channelPowerOsd: true);
         };
         _lightCardApplyTimers.Add(speedApplyTimer);
+        colorPicker.ColorChanged += (argb, _) =>
+        {
+            colorArgb = argb;
+            lightApplyTimer.Stop();
+            lightApplyTimer.Start();
+        };
 
         Grid layout = new();
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         StackPanel left = new();
         CheckBox power = new()
@@ -4162,81 +4232,8 @@ public partial class MainWindow : Window
         layout.Children.Add(left);
 
         StackPanel right = new() { VerticalAlignment = VerticalAlignment.Center };
-        Border swatch = new()
-        {
-            Width = 18,
-            Height = 18,
-            CornerRadius = new CornerRadius(5),
-            BorderBrush = (Brush)FindResource("CardBorderBrush"),
-            BorderThickness = new Thickness(1),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(255,
-                (byte)((colorArgb >> 16) & 0xFF), (byte)((colorArgb >> 8) & 0xFF), (byte)(colorArgb & 0xFF)))
-        };
-        TextBlock colorLabel = new()
-        {
-            Text = WpfStrings.L("自定义颜色", "Custom color"),
-            Style = (Style)FindResource("MutedText"),
-            Margin = new Thickness(8, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        StackPanel colorContent = new() { Orientation = Orientation.Horizontal };
-        colorContent.Children.Add(swatch);
-        colorContent.Children.Add(colorLabel);
-        Button color = new()
-        {
-            Content = colorContent,
-            Style = (Style)FindResource("GhostButton"),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(10, 5, 10, 5),
-            Margin = new Thickness(0, 0, 0, 8),
-            ToolTip = $"#{colorArgb:X8}"
-        };
-        color.Click += (_, _) =>
-        {
-            if (ColorPickerWindow.ChooseCustomColor(this, System.Drawing.Color.FromArgb(colorArgb)) is System.Drawing.Color picked)
-            {
-                colorArgb = picked.ToArgb();
-                swatch.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(255, picked.R, picked.G, picked.B));
-                color.ToolTip = $"#{colorArgb:X8}";
-                _ = ApplyLightCardAsync(topic, selectedEffect, sliderRef!, speedRef!, colorArgb, mixColors, breathingIndex, manualIndexes, power.IsChecked == true);
-            }
-        };
-        UniformGrid presets = new()
-        {
-            Columns = 8,
-            Width = 240,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 0, 0, 2)
-        };
-        (string Name, int Argb)[] palette = ColorPickerWindow.PresetColors
-            .Select(presetColor => (Name: $"#{presetColor.R:X2}{presetColor.G:X2}{presetColor.B:X2}", Argb: presetColor.ToArgb()))
-            .ToArray();
-        foreach ((string name, int argbValue) in palette)
-        {
-            int presetArgb = argbValue;
-            Button preset = new()
-            {
-                Width = 24,
-                Height = 24,
-                Margin = new Thickness(0, 0, 6, 6),
-                Padding = new Thickness(0),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(255,
-                    (byte)((presetArgb >> 16) & 0xFF), (byte)((presetArgb >> 8) & 0xFF), (byte)(presetArgb & 0xFF))),
-                BorderBrush = (Brush)FindResource("CardBorderBrush"),
-                BorderThickness = new Thickness(1),
-                ToolTip = name
-            };
-            preset.Click += (_, _) =>
-            {
-                colorArgb = presetArgb;
-                swatch.Background = preset.Background;
-                color.ToolTip = $"#{colorArgb:X8}";
-                _ = ApplyLightCardAsync(topic, selectedEffect, sliderRef!, speedRef!, colorArgb, mixColors, breathingIndex, manualIndexes, power.IsChecked == true);
-            };
-            presets.Children.Add(preset);
-        }
-        colorSection.Children.Add(presets);
-        colorSection.Children.Add(color);
+        colorPicker.SetColor(colorArgb, settings.UsePresetColor && settings.MonochromeIndex > 0 ? settings.MonochromeIndex : null);
+        colorSection.Children.Add(colorPicker);
         for (int i = 0; i < 7; i++)
         {
             int index = i;
@@ -4529,9 +4526,8 @@ public partial class MainWindow : Window
                     ? WpfBackend.rgb?.FirmwareSpeed ?? 5 : effectSettings.Speed;
                 speed.Value = Math.Clamp(selectedSpeed, speedMin, speedMax);
                 colorArgb = effectSettings.EffectiveColorArgb();
-                swatch.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(255,
-                    (byte)((colorArgb >> 16) & 0xFF), (byte)((colorArgb >> 8) & 0xFF), (byte)(colorArgb & 0xFF)));
-                color.ToolTip = $"#{colorArgb:X8}";
+                colorPicker.SetColor(colorArgb,
+                    effectSettings.UsePresetColor && effectSettings.MonochromeIndex > 0 ? effectSettings.MonochromeIndex : null);
                 value.Text = (int)Math.Round(slider.Value) + "/" + maxLight;
                 speedText.Text = (int)Math.Round(speed.Value) + "/" + speedMax;
             }
@@ -5012,14 +5008,6 @@ public partial class MainWindow : Window
         {
             case "退出":
                 Application.Current.Shutdown();
-                return;
-            case "设置":
-                if (_owner != null)
-                {
-                    SettingsWindow settings = new(_owner);
-                    settings.Owner = this;
-                    settings.ShowDialog();
-                }
                 return;
             case "赞助":
                 ShowInlineWindow(new SponsorWindow(), WpfStrings.MainWindow_Text_3);

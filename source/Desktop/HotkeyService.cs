@@ -23,14 +23,14 @@ internal sealed class HotkeyService : IDisposable
 
     internal static readonly HotkeyAction[] Actions =
     {
-        new(1, "mode_silent", WpfStrings.L("切换到静音模式", "Switch to Silent mode"), ModControl | ModAlt, 0x31),
-        new(2, "mode_balanced", WpfStrings.L("切换到平衡模式", "Switch to Balanced mode"), ModControl | ModAlt, 0x32),
-        new(3, "mode_turbo", WpfStrings.L("切换到狂暴模式", "Switch to Turbo mode"), ModControl | ModAlt, 0x33),
-        new(4, "mode_custom", WpfStrings.L("切换到自定义模式", "Switch to Custom mode"), ModControl | ModAlt, 0x34),
-        new(5, "overlay", WpfStrings.L("悬浮窗", "Overlay"), ModControl | ModAlt, 0x4F),
-        new(6, "settings", WpfStrings.L("设置", "Settings"), ModControl | ModAlt, 0x53),
-        new(7, "show_main", WpfStrings.L("显示主界面", "Show main window"), ModControl | ModAlt, 0x4D),
-        new(ToggleFanBoostId, "fanboost", WpfStrings.L("开关强冷", "Toggle fan boost"), ModControl | ModShift, 'Q')
+        new(1, "mode_silent", WpfStrings.HotkeyActionSilent, ModControl | ModAlt, 0x31),
+        new(2, "mode_balanced", WpfStrings.HotkeyActionBalanced, ModControl | ModAlt, 0x32),
+        new(3, "mode_turbo", WpfStrings.HotkeyActionTurbo, ModControl | ModAlt, 0x33),
+        new(4, "mode_custom", WpfStrings.HotkeyActionCustom, ModControl | ModAlt, 0x34),
+        new(5, "overlay", WpfStrings.HotkeyActionOverlay, ModControl | ModAlt, 0x4F),
+        new(6, "settings", WpfStrings.HotkeyActionSettings, ModControl | ModAlt, 0x53),
+        new(7, "show_main", WpfStrings.HotkeyActionShowMain, ModControl | ModAlt, 0x4D),
+        new(ToggleFanBoostId, "fanboost", WpfStrings.HotkeyActionFanBoost, ModControl | ModShift, 'Q')
     };
 
     private readonly HwndSource _source;

@@ -62,6 +62,8 @@ internal static class DiagnosticSystemInfo
 		//   ③ ACPI 热区现读；④ 当前实际取源 + 「LHM 未刷新」判定。不写任何硬件/配置。
 		stringBuilder.Append(DiagnosticCpuTempInfo.Build());
 		stringBuilder.Append(DiagnosticCpuFMaxInfo.Build());
+		stringBuilder.Append(DiagnosticPerfKeyTrace.Build());
+		stringBuilder.Append(EcWriteGuard.BuildSection());
 		//  （当前设备：遥测里 CPU/GPU 后面的占用率显示不对）：紧跟「CPU 温度来源明细」之后
 		//   追加「占用率来源明细」一节 —— 只读：CPU 来源 + 值 + 采样间隔 / GPU 来源 + engine + 值 /
 		//   NVML 同快照的显存控制器利用率（ 仅参考）/ 新鲜度。不写任何硬件/配置。

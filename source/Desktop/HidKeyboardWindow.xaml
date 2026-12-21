@@ -82,9 +82,9 @@
         </Grid>
         <StackPanel Grid.Row="5">
             <Grid x:Name="ColorRow" Margin="0,0,0,8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="90" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="90" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                 <TextBlock Text="{x:Static loc:WpfStrings.MultiColorLabel_Text}" VerticalAlignment="Center" />
-                <Button x:Name="ColorButton" Grid.Column="1" Content="{x:Static loc:WpfStrings.ColorPickerWindow_Title}" Style="{StaticResource FlatButton}" Click="Color_Click" />
+                <StackPanel x:Name="ColorPickerHost" Grid.Column="1" />
             </Grid>
             <Grid x:Name="SpeedRow" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="90" /><ColumnDefinition Width="*" /><ColumnDefinition Width="56" /></Grid.ColumnDefinitions>

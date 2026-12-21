@@ -122,6 +122,12 @@ internal sealed record MachineIdentity(
 	/// <summary>10/16/20 系且已读到有效 0x0740 项目号（ACPIDriver 或 WMI）。</summary>
 	internal bool Tongfang1020EcReady => Tongfang1020Family && IsTongfang1020ProjectId(TongfangEcProjectId);
 
+	/// <summary>
+	/// 能否套用 10/16/20 系声明：除机型事实里的这一支，还要认只有板号能识别的 X10Ti-S。
+	/// NUC/UMI 等既有自己的声明、项目号又落在同一段区间的机型不算。
+	/// </summary>
+	internal bool Tongfang1020ManifestScope => Tongfang1020Family || IsX10TiSBoard;
+
 	internal CpuVendorKind ProcessorVendor { get; init; }
 
 	public bool IsUmi => ProcessorVendor == CpuVendorKind.Intel && HasUmiName(Model);
@@ -129,13 +135,18 @@ internal sealed record MachineIdentity(
 	public bool IsIntelNuc => MatchesIntelNuc(ProcessorVendor, Board, Model);
 
 	/// <summary>
-	/// NUC X15（LAPKC 版号）：使用专用 HDRAM 灯带；
-	/// UMI 系列等其它 NUC 机型走同方通用灯带通道。
+	/// NUC X15（LAPKC 版号）：使用 NUC 专用通道。
 	/// </summary>
-	internal bool NucX15LightbarFamily => ProcessorVendor == CpuVendorKind.Intel
-		&& ((Board ?? "").StartsWith("LAPKC", StringComparison.OrdinalIgnoreCase)
-			|| (Model ?? "").StartsWith("LAPKC", StringComparison.OrdinalIgnoreCase)
-			|| (Model ?? "").Contains("NUC X15", StringComparison.OrdinalIgnoreCase));
+	internal bool NucX15Family => MatchesNucX15(ProcessorVendor, Board, Model);
+
+	/// <summary>NUC X15 的专用 HDRAM 灯带；其它 NUC/UMI 机型走同方通用灯带通道。</summary>
+	internal bool NucX15LightbarFamily => NucX15Family;
+
+	internal static bool MatchesNucX15(CpuVendorKind vendor, string? board, string? model) =>
+		vendor == CpuVendorKind.Intel
+		&& ((board ?? "").StartsWith("LAPKC", StringComparison.OrdinalIgnoreCase)
+			|| (model ?? "").StartsWith("LAPKC", StringComparison.OrdinalIgnoreCase)
+			|| (model ?? "").Contains("NUC X15", StringComparison.OrdinalIgnoreCase));
 
 	internal static bool MatchesIntelNuc(CpuVendorKind vendor, string? board, string? model) =>
 		vendor == CpuVendorKind.Intel && (HasUmiName(model)

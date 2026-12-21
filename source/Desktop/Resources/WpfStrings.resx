@@ -27,6 +27,9 @@
   <data name="LightingSync" xml:space="preserve">
     <value>Sync light</value>
   </data>
+  <data name="LightCustomColor" xml:space="preserve">
+    <value>Custom</value>
+  </data>
   <data name="PowerOn" xml:space="preserve">
     <value>Turn on</value>
   </data>
@@ -349,7 +352,7 @@
     <value>This program is provided under GPL-3.0 without any warranty; see LICENSE in the program directory.</value>
   </data>
   <data name="LicensesWindow_Text_2" xml:space="preserve">
-    <value>Copyright (C) 2026 L-Mechrevo contributors; original project: LiangyuLu-lly/L-Mechrevo; maintained by: xiaohan (xmsjx).</value>
+    <value>Copyright (C) 2026 xiaohan (xmsjx), author of MROToolkit.</value>
   </data>
   <data name="LicensesWindow_Text_3" xml:space="preserve">
     <value>Zcodeoooo/JiaoLong16Pro-Battery-threshold — no LICENSE (protocol reference only)</value>
@@ -364,7 +367,7 @@
     <value>Distributed with the program</value>
   </data>
   <data name="LicensesWindow_Text_7" xml:space="preserve">
-    <value>G-Helper (including AMD SMU layer) — GPL-3.0</value>
+    <value>L-Mechrevo-Next — GPL-3.0</value>
   </data>
   <data name="LicensesWindow_Text_8" xml:space="preserve">
     <value>Derived from</value>
@@ -954,6 +957,9 @@
   <data name="CalibrationCustomSwitch_Content" xml:space="preserve">
     <value>Custom calibration (ICC)</value>
   </data>
+  <data name="CalibrationImportTitle" xml:space="preserve">
+    <value>Import color profile:</value>
+  </data>
   <data name="ScreenCalibrationSettingsButton_Content" xml:space="preserve">
     <value>Advanced settings</value>
   </data>
@@ -1223,6 +1229,48 @@
   </data>
   <data name="HotkeySettingsWindow_Text_7" xml:space="preserve">
     <value>Set: </value>
+  </data>
+  <data name="HotkeySettingsWindow_EnabledStatus" xml:space="preserve">
+    <value>Global hotkeys enabled</value>
+  </data>
+  <data name="HotkeySettingsWindow_DisabledStatus" xml:space="preserve">
+    <value>Global hotkeys disabled</value>
+  </data>
+  <data name="HotkeySettingsWindow_InUseFormat" xml:space="preserve">
+    <value>This shortcut is already used by “{0}”.</value>
+  </data>
+  <data name="HotkeySettingsWindow_UnavailableFormat" xml:space="preserve">
+    <value>{0} is unavailable. Try another shortcut.</value>
+  </data>
+  <data name="HotkeySettingsWindow_SetFormat" xml:space="preserve">
+    <value>Set: {0} = {1}</value>
+  </data>
+  <data name="HotkeySettingsWindow_UnavailableSuffix" xml:space="preserve">
+    <value> (unavailable)</value>
+  </data>
+  <data name="HotkeyActionSilent" xml:space="preserve">
+    <value>Switch to Silent mode</value>
+  </data>
+  <data name="HotkeyActionBalanced" xml:space="preserve">
+    <value>Switch to Balanced mode</value>
+  </data>
+  <data name="HotkeyActionTurbo" xml:space="preserve">
+    <value>Switch to Turbo mode</value>
+  </data>
+  <data name="HotkeyActionCustom" xml:space="preserve">
+    <value>Switch to Custom mode</value>
+  </data>
+  <data name="HotkeyActionOverlay" xml:space="preserve">
+    <value>Overlay</value>
+  </data>
+  <data name="HotkeyActionSettings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="HotkeyActionShowMain" xml:space="preserve">
+    <value>Show main window</value>
+  </data>
+  <data name="HotkeyActionFanBoost" xml:space="preserve">
+    <value>Toggle fan boost</value>
   </data>
   <data name="LicensesWindow_xaml_MessageBoxShowthis" xml:space="preserve">
     <value>The LICENSES folder was not found in the program directory.</value>
@@ -3001,21 +3049,21 @@ Cancel: do not switch</value>
     <value>Restore default curve</value>
   </data>
   <data name="ControlModeTongfangGcu" xml:space="preserve">
-    <value>TongfangGCU</value>
+    <value>GCU mode</value>
   </data>
   <data name="ControlModeTongfangEc" xml:space="preserve">
-    <value>TongfangEC</value>
+    <value>EC mode</value>
   </data>
   <data name="ControlModeHint" xml:space="preserve">
-    <value>TongfangGCU uses the official-compatible GCUBridge/GCUService backend; TongfangEC takes over the local EC.</value>
+    <value>GCU mode uses the official-compatible GCUBridge/GCUService backend; EC mode takes over the local EC.</value>
   </data>
   <data name="ControlModeSwitchToEcPrompt" xml:space="preserve">
-    <value>Switching to TongfangEC stops the GCU services. MROToolkit needs to restart and will do so automatically after the switch.
+    <value>Switching to EC mode stops the GCU services. MROToolkit needs to restart and will do so automatically after the switch.
 
 Continue?</value>
   </data>
   <data name="ControlModeSwitchToGcuPrompt" xml:space="preserve">
-    <value>Switching to TongfangGCU starts the GCU services. MROToolkit needs to restart and will do so automatically after the switch.
+    <value>Switching to GCU mode starts the GCU services. MROToolkit needs to restart and will do so automatically after the switch.
 
 Continue?</value>
   </data>
@@ -3023,15 +3071,294 @@ Continue?</value>
     <value>Current: {0}</value>
   </data>
   <data name="ControlModeInstallGcuRequired" xml:space="preserve">
-    <value>Install the GCU services to switch to TongfangGCU.</value>
+    <value>Install the GCU services to switch to GCU mode.</value>
   </data>
   <data name="ControlModeImportFinishedHint" xml:space="preserve">
-    <value>Import finished. If it reported success, switch the control mode above to TongfangGCU and restart.</value>
+    <value>Import finished. If it reported success, switch the control mode above to GCU mode and restart.</value>
   </data>
   <data name="ControlModeRemovedSuggestion" xml:space="preserve">
-    <value>GCU removed. Switching to TongfangEC and restarting is recommended.</value>
+    <value>GCU removed. Switching to EC mode and restarting is recommended.</value>
   </data>
   <data name="ControlModeCustomKeyHint" xml:space="preserve">
-    <value>Custom physical performance-mode key action: remap to a quick switch or cycle custom profiles; applies only in TongfangEC control mode.</value>
+    <value>Custom physical performance-mode key action: remap to a quick switch or cycle custom profiles; applies only in EC mode.</value>
   </data>
+  <data name="SettingsCategoryGeneral" xml:space="preserve"><value>General</value></data>
+  <data name="SettingsCategoryAppearance" xml:space="preserve"><value>Personalization</value></data>
+  <data name="SettingsCategoryKeysTray" xml:space="preserve"><value>Keys and tray</value></data>
+  <data name="SettingsCategoryAdvanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="SettingsCategoryUpdates" xml:space="preserve"><value>Updates and about</value></data>
+  <data name="SettingsSoftwareUpdate" xml:space="preserve"><value>Software updates</value></data>
+  <data name="SettingsUpdateAvailable" xml:space="preserve"><value>A new version is available. Check for updates to see the details.</value></data>
+  <data name="SettingsMicaTintHint" xml:space="preserve">
+    <value>Turn on Mica backdrop first to apply tint</value>
+  </data>
+  <data name="SettingsMicaUnsupported" xml:space="preserve">
+    <value>Mica backdrop is not supported on this system/window (requires Windows 11 22H2+); using solid color</value>
+  </data>
+  <data name="SettingsMicaEnabled" xml:space="preserve">
+    <value>Mica backdrop enabled</value>
+  </data>
+  <data name="SettingsMicaDisabled" xml:space="preserve">
+    <value>Mica backdrop disabled</value>
+  </data>
+  <data name="SettingsMicaStrengthFormat" xml:space="preserve">
+    <value>Mica strength: {0}%{1}</value>
+  </data>
+  <data name="SettingsMicaInactiveSuffix" xml:space="preserve">
+    <value> (Mica is off; not applied)</value>
+  </data>
+  <data name="SettingsControlModeTitle" xml:space="preserve">
+    <value>Control mode</value>
+  </data>
+  <data name="SettingsImportGcu" xml:space="preserve">
+    <value>Import GCU package…</value>
+  </data>
+  <data name="SettingsRemoveGcu" xml:space="preserve">
+    <value>Remove GCU</value>
+  </data>
+  <data name="SettingsPerformanceOnBattery" xml:space="preserve">
+    <value>Allow Turbo and Custom modes on battery</value>
+  </data>
+  <data name="SettingsMicaStrengthHint" xml:space="preserve">
+    <value>Mica strength: 100 = maximum Mica, 0 = fully opaque</value>
+  </data>
+  <data name="SettingsMiniBackground" xml:space="preserve">
+    <value>Mini-window background</value>
+  </data>
+  <data name="SettingsWideBackground" xml:space="preserve">
+    <value>Wide-window background</value>
+  </data>
+  <data name="SettingsWideBackgroundBlur" xml:space="preserve">
+    <value>Wide-window background blur</value>
+  </data>
+  <data name="SettingsPerformanceKey" xml:space="preserve">
+    <value>Performance mode key</value>
+  </data>
+  <data name="SettingsButtonAction" xml:space="preserve">
+    <value>Button action</value>
+  </data>
+  <data name="SettingsDefaultModeAction" xml:space="preserve">
+    <value>Default: switch performance mode</value>
+  </data>
+  <data name="SettingsQuickSwitch" xml:space="preserve">
+    <value>Quick switch</value>
+  </data>
+  <data name="SettingsLaunchApp" xml:space="preserve">
+    <value>Launch application</value>
+  </data>
+  <data name="SettingsCycleProfiles" xml:space="preserve">
+    <value>Cycle custom profiles</value>
+  </data>
+  <data name="SettingsChooseApp" xml:space="preserve">
+    <value>Browse…</value>
+  </data>
+  <data name="SettingsOverlayItems" xml:space="preserve">
+    <value>Visible items</value>
+  </data>
+  <data name="SettingsGpuRow" xml:space="preserve">
+    <value>GPU row</value>
+  </data>
+  <data name="SettingsFanSpeed" xml:space="preserve">
+    <value>Fan speed</value>
+  </data>
+  <data name="SettingsDutyCycle" xml:space="preserve">
+    <value>Duty cycle</value>
+  </data>
+  <data name="SettingsUsage" xml:space="preserve">
+    <value>Usage</value>
+  </data>
+  <data name="SettingsVideoMemory" xml:space="preserve">
+    <value>VRAM</value>
+  </data>
+  <data name="SettingsCpuRow" xml:space="preserve">
+    <value>CPU row</value>
+  </data>
+  <data name="SettingsMemory" xml:space="preserve">
+    <value>Memory</value>
+  </data>
+  <data name="SettingsBatteryRow" xml:space="preserve">
+    <value>Battery row</value>
+  </data>
+  <data name="SettingsAutoRestoreBaseline" xml:space="preserve">
+    <value>Automatically restore baseline</value>
+  </data>
+  <data name="SettingsMaxProcessorFrequency" xml:space="preserve">
+    <value>Maximum processor frequency</value>
+  </data>
+  <data name="SettingsCaptureBaseline" xml:space="preserve">
+    <value>Capture current system state</value>
+  </data>
+  <data name="SettingsClearBaseline" xml:space="preserve">
+    <value>Clear captured baseline</value>
+  </data>
+  <data name="SettingsDetectAutomatically" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="SettingsKeyboardWhite" xml:space="preserve">
+    <value>Single-zone white</value>
+  </data>
+  <data name="SettingsKeyboardSingleRgb" xml:space="preserve">
+    <value>Single-zone RGB</value>
+  </data>
+  <data name="SettingsKeyboardFourRgb" xml:space="preserve">
+    <value>Four-zone RGB</value>
+  </data>
+  <data name="SettingsKeyboardPerKeyRgb" xml:space="preserve">
+    <value>Per-key RGB</value>
+  </data>
+  <data name="SettingsBaselineRecapturedFormat" xml:space="preserve">
+    <value>Recaptured {0}/4 baseline fields from the current system state.</value>
+  </data>
+  <data name="SettingsManualOverrides" xml:space="preserve">
+    <value>Manual overrides</value>
+  </data>
+  <data name="SettingsKeyboardLightingType" xml:space="preserve">
+    <value>Keyboard lighting type</value>
+  </data>
+  <data name="SettingsSingleLineLayout" xml:space="preserve">
+    <value>Single-line layout</value>
+  </data>
+  <data name="SettingsBackgroundEfficiencyMode" xml:space="preserve">
+    <value>Background efficiency mode</value>
+  </data>
+  <data name="SettingsEfficiencyHint" xml:space="preserve">
+    <value>Save power in the tray. Pauses for software fan curves and lighting effects.</value>
+  </data>
+  <data name="SettingsExpandCustomProfiles" xml:space="preserve">
+    <value>Expand custom profiles</value>
+  </data>
+  <data name="SettingsCustomRestoreBaseline" xml:space="preserve">
+    <value>Custom restore baseline</value>
+  </data>
+  <data name="SettingsBaselineHint" xml:space="preserve">
+    <value>Options changed in the custom mode System section are restored to the values below before the new mode is applied. Each field is captured once, the first time it has to change.</value>
+  </data>
+  <data name="SettingsBaselineEnabledHint" xml:space="preserve">
+    <value>Auto restore is on: switching modes restores these values before applying the new mode.</value>
+  </data>
+  <data name="SettingsBaselineDisabledHint" xml:space="preserve">
+    <value>Auto restore is off: switching modes only applies settings. Use "Capture current system state" to enable it again.</value>
+  </data>
+  <data name="SettingsBaselineNotCaptured" xml:space="preserve">
+    <value>—  Not captured yet (captured automatically the first time this field has to change)</value>
+  </data>
+  <data name="SettingsBestEfficiency" xml:space="preserve">
+    <value>Best efficiency</value>
+  </data>
+  <data name="SettingsBestPerformance" xml:space="preserve">
+    <value>Best performance</value>
+  </data>
+  <data name="SettingsAcPrefix" xml:space="preserve">
+    <value>AC </value>
+  </data>
+  <data name="SettingsDcSeparator" xml:space="preserve">
+    <value> · DC </value>
+  </data>
+  <data name="SettingsNoLimit" xml:space="preserve">
+    <value>no limit</value>
+  </data>
+  <data name="SettingsRecordedBothUnlimited" xml:space="preserve">
+    <value> (recorded: both unlimited)</value>
+  </data>
+  <data name="SettingsRecorded" xml:space="preserve">
+    <value> (recorded)</value>
+  </data>
+  <data name="SettingsBaselineUnavailable" xml:space="preserve">
+    <value>Could not read the current system state (power interfaces did not respond); baseline unchanged.</value>
+  </data>
+  <data name="SettingsStoppingGCUServices" xml:space="preserve">
+    <value>Stopping GCU services…</value>
+  </data>
+  <data name="SettingsStartingGCUServices" xml:space="preserve">
+    <value>Starting GCU services…</value>
+  </data>
+  <data name="SettingsControlModeChangedRestarting" xml:space="preserve">
+    <value>Control mode changed. Restarting…</value>
+  </data>
+  <data name="SettingsStartupUpdateChecksEnabled" xml:space="preserve">
+    <value>Startup update checks enabled</value>
+  </data>
+  <data name="SettingsStartupUpdateChecksDisabled" xml:space="preserve">
+    <value>Startup update checks disabled</value>
+  </data>
+  <data name="SettingsLogoLightChannel" xml:space="preserve">
+    <value>Logo light channel</value>
+  </data>
+  <data name="SettingsAutoPerDeclaration" xml:space="preserve">
+    <value>Auto (per declaration)</value>
+  </data>
+  <data name="SettingsECLidLogo" xml:space="preserve">
+    <value>EC (lid logo)</value>
+  </data>
+  <data name="SettingsUSBHIDLogo" xml:space="preserve">
+    <value>USB (HID logo)</value>
+  </data>
+  <data name="SettingsLogoEcHint" xml:space="preserve">
+    <value>Force EC channel (0x7AB/0x78C/0x7C5). Shares the commit bit with keyboard backlight.</value>
+  </data>
+  <data name="SettingsLogoHidHint" xml:space="preserve">
+    <value>Force USB HID channel (requires USB 7001/7000 logo).</value>
+  </data>
+  <data name="SettingsLogoAutoHint" xml:space="preserve">
+    <value>Resolved from declaration and local evidence; no command is sent when unsupported.</value>
+  </data>
+  <data name="SettingsLogoChannelPrefix" xml:space="preserve">
+    <value>Logo channel set to </value>
+  </data>
+  <data name="SettingsPawnRestartRequired" xml:space="preserve">
+    <value>PawnIO installed. Restart Windows to finish.</value>
+  </data>
+  <data name="SettingsKeyboardOverridePrefix" xml:space="preserve">
+    <value>Keyboard lighting type: </value>
+  </data>
+  <data name="SettingsOverlayLocked" xml:space="preserve">
+    <value>Overlay locked. Unlock it in the tray menu or Settings.</value>
+  </data>
+  <data name="SettingsOverlayUnlocked" xml:space="preserve">
+    <value>Overlay unlocked</value>
+  </data>
+  <data name="SettingsAppNotSelected" xml:space="preserve">
+    <value>None selected</value>
+  </data>
+  <data name="SettingsPickPerformanceKeyApp" xml:space="preserve">
+    <value>Choose an application for the performance mode key</value>
+  </data>
+  <data name="SettingsBaselineReadFailed" xml:space="preserve">
+    <value>Failed to read baseline: </value>
+  </data>
+  <data name="SettingsBaselineCaptureFailed" xml:space="preserve">
+    <value>Failed to capture baseline: </value>
+  </data>
+  <data name="SettingsSaveFailed" xml:space="preserve">
+    <value>Failed to save: </value>
+  </data>
+  <data name="SettingsBaselineCleared" xml:space="preserve">
+    <value>Captured baseline cleared. The auto-restore setting is unchanged.</value>
+  </data>
+  <data name="SettingsBaselineClearFailed" xml:space="preserve">
+    <value>Failed to clear baseline: </value>
+  </data>
+  <data name="SettingsGcuImporting" xml:space="preserve">
+    <value>Importing…</value>
+  </data>
+  <data name="SettingsGcuImportFailed" xml:space="preserve">
+    <value>Failed to import GCU: </value>
+  </data>
+  <data name="SettingsGcuRemoveFailed" xml:space="preserve">
+    <value>Failed to remove GCU: </value>
+  </data>
+  <data name="ExternalBatteryCard_Title" xml:space="preserve">
+    <value>Peripheral battery</value>
+  </data>
+  <data name="ExternalBatteryCard_Description" xml:space="preserve">
+    <value>Shows remaining battery of connected Bluetooth/HID keyboards and mice; hidden when unsupported or unreadable.</value>
+  </data>
+  <data name="StartupUpdateCheck" xml:space="preserve">
+    <value>Check for updates on startup</value>
+  </data>
+  <data name="Enabled" xml:space="preserve">
+    <value>Enabled</value>
+  </data>
+  <data name="SettingsOpenUserConfigFolder" xml:space="preserve"><value>打开用户配置目录</value></data>
+  <data name="SettingsOpenUserConfigFolderFailed" xml:space="preserve"><value>打开用户配置目录失败：</value></data>
 </root>

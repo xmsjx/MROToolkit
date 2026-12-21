@@ -1,32 +1,32 @@
-; Created by "innounp" version 2.67.11
+﻿; Created by "innounp" version 2.67.11
 ; Setup file: pkg-20260919-195709-a076c697.exe
 ; Inno Setup Version: 6.7.0 (Unicode)
 
 [Setup]
 AppName=MROToolkit
-AppVerName=MROToolkit 0.1.1alpha9
+AppVerName=MROToolkit 0.1.1alpha10
 AppId={{8F4E2C71-9B3A-4D6E-A1C2-7E5B9D0F3A64}
-AppVersion=0.1.1alpha9
+AppVersion=0.1.1alpha10
 AppPublisher=MROToolkit contributors
 AppCopyright=Copyright (C) 2026 L-Mechrevo contributors. GPL-3.0-only.
 DefaultDirName={autopf}\MROToolkit
 DefaultGroupName=MROToolkit
 #ifdef NOGCU
-OutputBaseFilename=MRT-0.1.1alpha9-setup
+OutputBaseFilename=MRT-0.1.1alpha10-setup
 #else
 #ifdef NOGCU_PAYLOAD
-OutputBaseFilename=MRT-0.1.1alpha9-nopayload-setup
+OutputBaseFilename=MRT-0.1.1alpha10-nopayload-setup
 #else
-OutputBaseFilename=MRT-0.1.1alpha9-full-setup
+OutputBaseFilename=MRT-0.1.1alpha10-full-setup
 #endif
 #endif
 OutputDir=..\dist\update
 UninstallDisplayIcon={app}\MROToolkit.exe
 SetupIconFile=files\favicon.ico
-VersionInfoVersion=0.1.1.10
-VersionInfoProductVersion=0.1.1.10
-VersionInfoProductTextVersion=0.1.1alpha9
-UninstallDisplayName=MROToolkit 0.1.1alpha9
+VersionInfoVersion=0.1.1.14
+VersionInfoProductVersion=0.1.1.14
+VersionInfoProductTextVersion=0.1.1alpha10
+UninstallDisplayName=MROToolkit 0.1.1alpha10
 Compression=lzma2
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

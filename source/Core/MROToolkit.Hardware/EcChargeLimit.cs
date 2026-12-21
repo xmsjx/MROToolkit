@@ -2100,6 +2100,12 @@ internal static class EcChargeLimit
 	{
 		if (MROToolkit.Helpers.OfficialConsoleIsolation.EcReadOnly) return false;
 
+		if (EcWriteGuard.Blocks(address))
+		{
+			EcWriteGuard.Report(address, value);
+			return false;
+		}
+
 		nint num = Marshal.AllocHGlobal(8);
 
 		nint num2 = Marshal.AllocHGlobal(16);

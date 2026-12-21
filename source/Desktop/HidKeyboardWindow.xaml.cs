@@ -19,11 +19,15 @@ public partial class HidKeyboardWindow : Window
 
     private readonly (string Category, LightingCatalog.HidEffectItem[] Items)[] _groups;
     private System.Drawing.Color _color = System.Drawing.Color.FromArgb(0, 120, 255);
+    private InlineColorPicker? _colorPicker;
 
     public HidKeyboardWindow(MROToolkit.Desktop.Services.PerKeyRgbView rgb)
     {
         InitializeComponent();
         MROToolkit.Desktop.Services.EcTakeoverInteraction.Attach(this);
+        _colorPicker = new InlineColorPicker();
+        _colorPicker.ColorChanged += (argb, _) => _color = System.Drawing.Color.FromArgb(argb);
+        ColorPickerHost.Children.Add(_colorPicker);
         _rgb = rgb;
         _groups = FilterFamilies(LightingCatalog.VisibleHidEffectFamilies(WpfBackend.HwOrProgram));
         PowerCheck.IsChecked = _rgb.KbPowerOn;
@@ -246,7 +250,7 @@ public partial class HidKeyboardWindow : Window
                     _ => _rgb.StaticColor
                 };
             }
-            UpdateColorButton();
+            SyncColorPicker();
         }
         (double speedMin, double speedMax, int speed) = ReadSpeed(mode, firmware);
         SpeedSlider.Minimum = speedMin;
@@ -494,25 +498,13 @@ public partial class HidKeyboardWindow : Window
         }
     }
 
-    private void UpdateColorButton()
+    private void SyncColorPicker()
     {
-        ColorButton.Content = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}";
-        ColorButton.Foreground = new System.Windows.Media.SolidColorBrush(
-            System.Windows.Media.Color.FromArgb(_color.A, _color.R, _color.G, _color.B));
+        _colorPicker?.SetColor(_color.ToArgb(), null);
     }
 
     private void WelcomeSettings_Click(object sender, RoutedEventArgs e) =>
         FirmwareArchiveWindow.Open((FrameworkElement)sender);
-
-    private void Color_Click(object sender, RoutedEventArgs e)
-    {
-        ColorPickerWindow picker = new(_color) { Owner = this };
-        if (picker.ShowDialog() == true && picker.Result is System.Drawing.Color picked)
-        {
-            _color = picked;
-            UpdateColorButton();
-        }
-    }
 
     private void Speed_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {

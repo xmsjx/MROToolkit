@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using MROToolkit.Hardware;
@@ -10,6 +11,93 @@ namespace MROToolkit.Tests;
 
 public class CorePolicyTests
 {
+    [Fact]
+    public void IccGammaRampReadsVcgtTable()
+    {
+        byte[] file = new byte[144 + 110];
+        // 头部 128 字节留空，标签表从 128 开始：1 个条目，签名 vcgt，偏移 144，长度 110。
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(128, 4), 1);
+        System.Text.Encoding.ASCII.GetBytes("vcgt").CopyTo(file, 132);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(136, 4), 144);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(140, 4), 110);
+        // 元素：类型 0（表），3 通道，16 个采样点，每点 2 字节。
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(144, 4), 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(file.AsSpan(152, 2), 3);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(file.AsSpan(154, 2), 16);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(file.AsSpan(156, 2), 2);
+        for (int channel = 0; channel < 3; channel++)
+        {
+            for (int i = 0; i < 16; i++)
+            {
+                int offset = 158 + (channel * 16 + i) * 2;
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(file.AsSpan(offset, 2), (ushort)(i * 65535 / 15));
+            }
+        }
+        string path = Path.Combine(Path.GetTempPath(), "mrt-vcgt-test.icc");
+        File.WriteAllBytes(path, file);
+        try
+        {
+            var ramp = IccGammaRamp.TryRead(path);
+            Assert.NotNull(ramp);
+            Assert.Equal(768, ramp!.Length);
+            Assert.Equal(0, ramp[0]);
+            Assert.Equal(65535, ramp[255]);
+            Assert.True(ramp[128] > 0 && ramp[128] < 65535);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        string plain = Path.Combine(Path.GetTempPath(), "mrt-no-vcgt-test.icc");
+        File.WriteAllBytes(plain, new byte[160]);
+        try
+        {
+            Assert.Null(IccGammaRamp.TryRead(plain));
+        }
+        finally
+        {
+            File.Delete(plain);
+        }
+    }
+
+    [Fact]
+    public void NucX15WithGen30GpuCountsAsTongfang30Firmware()
+    {
+        // LAPKC71F 的 EC 项目号与 10/20 系撞区间，但 30 系 NUC 仍应走 30 系功耗通道。
+        var nuc30 = MachineIdentity.ForTest(board: "LAPKC71F", model: "NUC X15",
+            processorVendor: CpuVendorKind.Intel, ecProjectId: 0x08, generation: "Gen30");
+        Assert.True(MechrevoHw.IsTongfang30FirmwareFor(nuc30));
+        Assert.True(nuc30.NucX15Family);
+
+        // 20 系独显识别不出代际，不能算 30 系固件。
+        var nuc20 = MachineIdentity.ForTest(board: "LAPKC71F", model: "NUC X15",
+            processorVendor: CpuVendorKind.Intel, ecProjectId: 0x08, generation: "Unknown");
+        Assert.False(MechrevoHw.IsTongfang30FirmwareFor(nuc20));
+
+        // 项目号落在 10/20 系区间的普通同方机，即使插了 30 系显卡也不走这条通道。
+        var generic20 = MachineIdentity.ForTest(board: "GM5HG0A", model: "Yilong 15 Pro",
+            processorVendor: CpuVendorKind.Intel, ecProjectId: 0x05, generation: "Gen30");
+        Assert.False(MechrevoHw.IsTongfang30FirmwareFor(generic20));
+    }
+
+    [Fact]
+    public void EcWriteGuardParsesAllAndAddressRanges()
+    {
+        Assert.True(EcWriteGuard.TryParseSpec("all", out bool blockAll, out _));
+        Assert.True(blockAll);
+        Assert.True(EcWriteGuard.Matches(blockAll, new System.Collections.Generic.List<(int Low, int High)>(), 0x7C7));
+
+        Assert.True(EcWriteGuard.TryParseSpec("0x7C7, 0x7A0-0x7AF", out bool rangeAll, out var ranges));
+        Assert.False(rangeAll);
+        Assert.True(EcWriteGuard.Matches(rangeAll, ranges, 0x7C7));
+        Assert.True(EcWriteGuard.Matches(rangeAll, ranges, 0x7A5));
+        Assert.False(EcWriteGuard.Matches(rangeAll, ranges, 0x7B0));
+
+        Assert.False(EcWriteGuard.TryParseSpec("", out _, out _));
+        Assert.False(EcWriteGuard.TryParseSpec("0x7zz", out _, out _));
+    }
+
     [Fact]
     public void ScreenBlankWaitsForNewInputWithoutADurationLimit()
     {
@@ -233,6 +321,29 @@ public class CorePolicyTests
         var controlMode = MROToolkit.Hardware.Architecture.FeatureGate.Get(
             MROToolkit.Hardware.Architecture.FeatureId.ControlModeSwitch, facts, probe);
         Assert.Equal(MROToolkit.Hardware.FeatureAvailability.Unsupported, controlMode.State);
+    }
+
+    [Fact]
+    public void NucX15KeepsItsOwnManifestWhenEcProjectIdOverlaps1020Family()
+    {
+        // LAPKC71F 的 EC 项目号落在 10/16/20 系那一组区间里，但仍要按 NUC 自己的声明走：
+        // 16 点风扇曲线、EC 限充、NUC 自己的性能档通道。
+        var identity = MachineIdentity.ForTest(board: "LAPKC71F", model: "NUC X15",
+            processorVendor: CpuVendorKind.Intel, ecProjectId: 0x08);
+        Assert.True(identity.TongfangFamily);
+        Assert.False(identity.Tongfang1020ManifestScope);
+
+        var manifest = ModelRegistryData.Load().MatchManifest(identity, out _);
+        Assert.Equal("umi-nuc", manifest?.Id);
+        Assert.Equal(ChannelDecisionKind.Supported, manifest!.Decide("chargeLimit", "ec").Kind);
+        Assert.True(manifest.TryGetChannel("performanceMode", out ChannelBinding performance));
+        Assert.Equal("wmi-umi", performance.Channel);
+        Assert.True(manifest.TryGetChannel("fanCurve", out ChannelBinding fanCurve));
+        Assert.Equal("ec", fanCurve.Channel);
+        Assert.NotEqual("1", fanCurve.Param("fivePoint"));
+        // 自定义档仍按固件档位走；声明成 local 会让性能档只剩内置三档。
+        Assert.False(manifest.TryGetChannel("customMode", out ChannelBinding customMode)
+            && customMode.Channel == "local");
     }
 
     [Fact]
