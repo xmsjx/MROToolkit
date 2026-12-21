@@ -58,13 +58,8 @@ Source: "files\LibreHardwareMonitorLib.dll"; DestDir: "{app}"; Flags: ignorevers
 Source: "files\Microsoft.Win32.TaskScheduler.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\Microsoft.Windows.SDK.NET.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\MQTTnet.dll"; DestDir: "{app}"; Flags: ignoreversion 
-Source: "files\NAudio.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
-Source: "files\NAudio.Asio.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
 Source: "files\NAudio.Core.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
-Source: "files\NAudio.Midi.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
 Source: "files\NAudio.Wasapi.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
-Source: "files\NAudio.WinForms.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
-Source: "files\NAudio.WinMM.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
 Source: "files\Newtonsoft.Json.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\NvAPIWrapper.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\Probe.dll"; DestDir: "{app}"; Flags: ignoreversion 
@@ -83,6 +78,7 @@ Source: "files\Vortice.DXGI.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversi
 Source: "files\Vortice.Mathematics.dll"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion 
 Source: "files\WinRT.Runtime.dll"; DestDir: "{app}"; Flags: ignoreversion 
 Source: "files\TopLapRgb\layouts\*.json"; DestDir: "{app}\TopLapRgb\layouts"; Flags: ignoreversion 
+Source: "files\TopLapRgb\devices.json"; DestDir: "{app}\TopLapRgb"; Flags: ignoreversion
 Source: "files\Resources\DefaultCurve_Gaming.json"; DestDir: "{app}\Resources"; Flags: ignoreversion 
 Source: "files\Resources\DefaultCurve_Office.json"; DestDir: "{app}\Resources"; Flags: ignoreversion 
 Source: "files\Resources\DefaultCurve_Turbo.json"; DestDir: "{app}\Resources"; Flags: ignoreversion 
@@ -311,6 +307,12 @@ Type: files; Name: "{app}\Vortice.*.dll"
 Type: files; Name: "{app}\SharpGen.*.dll"
 ; 灯效布局文件随 TopLapRgb 目录存放：清掉旧版根目录的随包布局，用户自建的文件不动。
 Type: files; Name: "{app}\layouts\tongfang-ansi-101.json"
+Type: files; Name: "{app}\TopLapRgb\NAudio.dll"
+Type: files; Name: "{app}\TopLapRgb\NAudio.Asio.dll"
+Type: files; Name: "{app}\TopLapRgb\NAudio.Midi.dll"
+Type: files; Name: "{app}\TopLapRgb\NAudio.WinForms.dll"
+Type: files; Name: "{app}\TopLapRgb\NAudio.WinMM.dll"
+Type: files; Name: "{app}\TopLapRgb\layouts\generic-ansi-102.json"
 Type: files; Name: "{app}\layouts\generic-ansi-102.json"
 Type: dirifempty; Name: "{app}\layouts"
 

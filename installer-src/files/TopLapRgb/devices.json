@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "devices": [
+    {
+      "vid": "048D",
+      "pid": "600B",
+      "usage_page": "FF03",
+      "interface_number": 1,
+      "protocol": "hid_8x65",
+      "dmi_board": null,
+      "dmi_boards": [
+        "MECHREVO CANGLONG Series-X6xR55xY",
+        "MECHREVO CANGLONG Series-X6FR55xx",
+        "MECHREVO YAOSHI Series-X6ARxxx",
+        "MECHREVO YAOSHI Series-X6AR55xY"
+      ],
+      "profile": "tongfang-ansi-101",
+      "status": "experimental"
+    },
+    {
+      "vid": "048D",
+      "pid": "6006",
+      "usage_page": "FF03",
+      "interface_number": 1,
+      "protocol": "hid_8x65",
+      "dmi_board": null,
+      "dmi_boards": ["Intel Corporation LAPKC71F"],
+      "profile": "tongfang-gm5-ansi-85",
+      "status": "experimental"
+    }
+  ]
+}

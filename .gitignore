@@ -219,3 +219,6 @@ tools/dev/acpi-dump/
 docs/refs/InpOut32-1501/*
 !docs/refs/InpOut32-1501/LICENSE*
 !docs/refs/InpOut32-1501/license*
+
+# local publish staging
+ci-publish/

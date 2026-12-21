@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -21,20 +20,17 @@ internal static class TopLapRgbHostService
     internal const string KeyboardLightingSourceKey = "keyboard_lighting_source";
     internal const int LegacyKeyboardLightingSource = 0;
     internal const int TopLapRgbKeyboardLightingSource = 1;
-    internal const string DefaultLayoutId = "tongfang-ansi-101";
+    internal const string DefaultLayoutId = TongfangDriverEntry.DefaultLayout;
     private const string StateFileName = "toplaprgb-state.json";
-    private const string LeaseName = "TopLapRgb.Tongfang.Keyboard";
     private const int LegacyLightingQuiesceMs = 150;
-    private const int ResumeReacquireDelayMs = 1500;
+    private const int ResumeRecoveryDelayMs = 1500;
 
     private static readonly SemaphoreSlim SaveGate = new(1, 1);
     private static readonly object LifecycleGate = new();
 
     private static TopLapRgbServer? _server;
-    private static TongfangDeviceLease? _lease;
-    private static TongfangProbeResult? _probe;
-    private static TongfangKeyboard? _keyboard;
-    private static TongfangOutputPipeline? _pipeline;
+    private static TongfangDriverEntry? _driver;
+    private static ILightingDevice? _device;
     private static WasapiLoopbackAudioSource? _audio;
     private static GdiScreenSampleSource? _screen;
     private static RawInputKeyboard? _rawInput;
@@ -51,12 +47,11 @@ internal static class TopLapRgbHostService
     private static bool _subscribedRuntime;
     private static bool _crashHooks;
     private static bool _initializing;
-    private static bool _reacquiring;
     private static int _lifecycleGeneration;
     private static TaskCompletionSource<bool>? _initializationCompletion;
 
     internal static bool Initialized { get; private set; }
-    internal static bool OwnsKeyboard => _lease != null && _keyboard != null;
+    internal static bool OwnsKeyboard => _device != null;
     internal static bool IsKeyboardLightingTopLapRgbSelected =>
         MROToolkit.AppConfig.Get(KeyboardLightingSourceKey, LegacyKeyboardLightingSource) == TopLapRgbKeyboardLightingSource;
     internal static string StatusMessage { get; private set; } = "";
@@ -98,10 +93,8 @@ internal static class TopLapRgbHostService
         GlobalIdleMonitor? idle = null;
         WasapiLoopbackAudioSource? audio = null;
         GdiScreenSampleSource? screen = null;
-        TongfangDeviceLease? lease = null;
-        TongfangProbeResult? probe = null;
-        TongfangKeyboard? keyboard = null;
-        TongfangOutputPipeline? pipeline = null;
+        TongfangDriverEntry? driver = null;
+        ILightingDevice? device = null;
         RawInputKeyboard? rawInput = null;
         bool committed = false;
         try
@@ -110,15 +103,17 @@ internal static class TopLapRgbHostService
             string statePath = Path.Combine(SettingsBackup.RoamingDirectory, StateFileName);
             var persisted = LoadPersistedState(statePath);
             var hotkeys = persisted?.Hotkeys?.Normalize() ?? HotkeyConfig.CreateDefault();
-            string requestedLayout = string.IsNullOrWhiteSpace(persisted?.LayoutId) ? DefaultLayoutId : persisted!.LayoutId!;
-            var layout = TryLoadLayout(requestedLayout) ?? TryLoadLayout(DefaultLayoutId) ?? TryLoadLayout("generic-ansi-102");
+            var layout = TryLoadLayout(persisted?.LayoutId)
+                ?? TryLoadDmiLayout()
+                ?? TryLoadLayout(DefaultLayoutId)
+                ?? TryLoadLayout("generic-ansi-104");
             if (layout == null)
             {
                 lock (LifecycleGate)
                 {
                     if (generation == _lifecycleGeneration)
                     {
-                        StatusMessage = "未找到 TopLapRgb/layouts/tongfang-ansi-101.json";
+                        StatusMessage = "未找到 TopLapRgb/layouts 布局文件";
                         _initializing = false;
                     }
                 }
@@ -138,60 +133,43 @@ internal static class TopLapRgbHostService
 
             string leaseWarning = "";
             string statusMessage = "";
-            if (TongfangDeviceLease.TryAcquire(LeaseName, TimeSpan.FromMilliseconds(150), out lease, out string leaseMessage))
+            bool aborted = false;
+            lock (LifecycleGate)
             {
-                leaseWarning = "";
-                // 探测前先停旧灯效帧流并等待在途帧写完，避免握手 GetFeature 被旧流抢读。
-                bool aborted = false;
-                lock (LifecycleGate)
+                if (generation != _lifecycleGeneration || !_initializing) aborted = true;
+                else MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = true;
+            }
+            if (aborted)
+            {
+                DisposeDetachedResources(new DetachedResources
                 {
-                    if (generation != _lifecycleGeneration || !_initializing)
-                    {
-                        aborted = true;
-                    }
-                    else
-                    {
-                        MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = true;
-                    }
-                }
-                if (aborted)
-                {
-                    DisposeDetachedResources(new DetachedResources
-                    {
-                        Audio = audio,
-                        Screen = screen,
-                        Lease = lease,
-                    });
-                    return;
-                }
-                Thread.Sleep(LegacyLightingQuiesceMs);
-                TongfangModeMarker.TrySelfHeal(msg => Logger.WriteLine("[toplaprgb] " + msg));
-                probe = TongfangProbe.Probe(ec: new AcpiDriverEcReader());
-                if (probe.Keyboard != null)
-                {
-                    keyboard = probe.Keyboard;
-                    pipeline = new TongfangOutputPipeline(layout, probe.LedCapability, keyboard);
-                    state.HwCap = probe.LedCapability;
-                }
-                else
-                {
-                    state.HwCap = probe.LedCapability;
-                    statusMessage = probe.Detail + (probe.Failure != null ? "：" + probe.Failure : "");
-                    // 无兼容硬件时恢复旧灯效，避免键盘无灯。
-                    MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = false;
-                }
+                    Audio = audio,
+                    Screen = screen,
+                });
+                return;
+            }
+            // 探测前先停旧灯效帧流并等待在途帧写完，避免握手 GetFeature 被旧流抢读。
+            Thread.Sleep(LegacyLightingQuiesceMs);
+            driver = new TongfangDriverEntry(msg => Logger.WriteLine("[toplaprgb] " + msg));
+            if (driver.TryOpen(layout, out device, out string detail))
+            {
+                state.HwCap = device?.Firmware?.Capabilities.Led ?? HwCapability.PerKey;
             }
             else
             {
-                leaseWarning = leaseMessage;
-                statusMessage = leaseMessage;
-                Logger.WriteError("[toplaprgb] 设备占用退避：" + leaseMessage);
+                leaseWarning = driver.LeaseWarning ?? "";
+                statusMessage = detail;
+                // 无兼容硬件时恢复旧灯效，避免键盘无灯。
+                MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = false;
+                if (!string.IsNullOrEmpty(leaseWarning))
+                    Logger.WriteError("[toplaprgb] 设备占用退避：" + leaseWarning);
             }
 
             rawInput = new RawInputKeyboard(layout);
             if (!rawInput.Start()) Logger.WriteError("[toplaprgb] RawInput 不可用：" + rawInput.LastError);
 
             var telemetry = new MrtTelemetryProvider(power);
+            TongfangDriverEntry openedDriver = driver;
             lock (LifecycleGate)
             {
                 if (generation == _lifecycleGeneration && _initializing)
@@ -200,9 +178,11 @@ internal static class TopLapRgbHostService
                     {
                         Layout = layout,
                         State = state,
-                        Firmware = (IFirmwareController?)keyboard ?? NullFirmwareController.Instance,
-                        Keyboard = keyboard,
-                        Pipeline = pipeline,
+                        Firmware = device?.Firmware ?? NullFirmwareController.Instance,
+                        Device = device,
+                        InterfacePathFilter = openedDriver.InterfacePathFilter,
+                        LeaseWarning = leaseWarning,
+                        PreferredPort = state.PreferredPort,
                         Audio = audio,
                         Screen = screen,
                         Telemetry = telemetry,
@@ -214,10 +194,32 @@ internal static class TopLapRgbHostService
                         HotkeysChanged = updated =>
                         {
                             HotkeyConfig applied = updated.Normalize();
+                            string path;
                             lock (LifecycleGate)
                             {
                                 if (generation == _lifecycleGeneration) _hotkeys = applied;
+                                path = _statePath;
                             }
+                            if (string.IsNullOrEmpty(path)) return;
+                            SaveGate.Wait();
+                            try
+                            {
+                                HotkeyConfigJson.WriteHotkeysToStateFile(path, applied, msg => Logger.WriteError("[toplaprgb] " + msg));
+                            }
+                            finally
+                            {
+                                SaveGate.Release();
+                            }
+                        },
+                        HardwareRecoverer = failed =>
+                        {
+                            if (!openedDriver.TryOpen(layout, out var recovered, out string recoverDetail) || recovered == null)
+                            {
+                                if (!string.IsNullOrEmpty(recoverDetail)) Logger.WriteError("[toplaprgb] 硬件恢复失败：" + recoverDetail);
+                                return null;
+                            }
+                            lock (LifecycleGate) _device = recovered;
+                            return new HardwareRecoveryResult(recovered);
                         },
                         StatePersistAsync = PersistStateAsync,
                         Log = message => Logger.WriteLine(message),
@@ -232,10 +234,8 @@ internal static class TopLapRgbHostService
                     _idle = idle;
                     _audio = audio;
                     _screen = screen;
-                    _lease = lease;
-                    _probe = probe;
-                    _keyboard = keyboard;
-                    _pipeline = pipeline;
+                    _driver = openedDriver;
+                    _device = device;
                     _rawInput = rawInput;
                     _leaseWarning = leaseWarning;
                     StatusMessage = statusMessage;
@@ -250,8 +250,8 @@ internal static class TopLapRgbHostService
                     RawInput = rawInput,
                     Audio = audio,
                     Screen = screen,
-                    Probe = probe,
-                    Lease = lease,
+                    Driver = driver,
+                    Device = device,
                 });
                 return;
             }
@@ -306,8 +306,8 @@ internal static class TopLapRgbHostService
                 RawInput = rawInput,
                 Audio = audio,
                 Screen = screen,
-                Probe = probe,
-                Lease = lease,
+                Driver = driver,
+                Device = device,
             });
             lock (LifecycleGate)
             {
@@ -356,14 +356,10 @@ internal static class TopLapRgbHostService
                 "TopLapRGB", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         string url = _server.Url;
-        try
+        bool openInAppWindow = _server.Runtime.GetStateSnapshot().OpenInAppWindow;
+        if (!TopLapRgbConsoleLauncher.Open(url, openInAppWindow, msg => Logger.WriteError("[toplaprgb] " + msg)))
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Logger.WriteError("[toplaprgb] 打开控制台失败：" + ex.Message);
-            MessageBox.Show(owner, "无法打开默认浏览器：" + ex.Message + "\n地址：" + url, "TopLapRGB",
+            MessageBox.Show(owner, "无法自动打开控制台浏览器，请手动访问：\n" + url, "TopLapRGB",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -374,10 +370,9 @@ internal static class TopLapRgbHostService
         int generation;
         lock (LifecycleGate)
         {
-            if (_server == null && _probe == null && _lease == null && !Initialized && !_initializing && !_reacquiring) return;
+            if (_server == null && _device == null && _driver == null && !Initialized && !_initializing) return;
             generation = ++_lifecycleGeneration;
             _initializing = false;
-            _reacquiring = false;
             UnsubscribeEventsLocked();
             RemoveCrashHooks();
             Initialized = false;
@@ -508,18 +503,15 @@ internal static class TopLapRgbHostService
             RawInput = _rawInput,
             Audio = _audio,
             Screen = _screen,
-            Probe = _probe,
-            Lease = _lease,
-            Keyboard = _keyboard,
+            Driver = _driver,
+            Device = _device,
         };
         _server = null;
         _rawInput = null;
         _audio = null;
         _screen = null;
-        _probe = null;
-        _lease = null;
-        _keyboard = null;
-        _pipeline = null;
+        _driver = null;
+        _device = null;
         _layout = null;
         _power = null;
         _idle = null;
@@ -529,12 +521,12 @@ internal static class TopLapRgbHostService
     private static void DisposeDetachedResources(DetachedResources detached)
     {
         StopServerWithTimeout(detached.Server);
-        TryEmergencyHandback(detached.Keyboard);
+        TryEmergencyHandback(detached.Device);
         try { detached.RawInput?.Dispose(); } catch { }
         try { detached.Audio?.Dispose(); } catch { }
         try { detached.Screen?.Dispose(); } catch { }
-        try { detached.Probe?.Dispose(); } catch { }
-        try { detached.Lease?.Dispose(); } catch { }
+        try { detached.Device?.Dispose(); } catch { }
+        try { detached.Driver?.Dispose(); } catch { }
     }
 
     private sealed class DetachedResources
@@ -543,9 +535,8 @@ internal static class TopLapRgbHostService
         public RawInputKeyboard? RawInput;
         public WasapiLoopbackAudioSource? Audio;
         public GdiScreenSampleSource? Screen;
-        public TongfangProbeResult? Probe;
-        public TongfangDeviceLease? Lease;
-        public TongfangKeyboard? Keyboard;
+        public TongfangDriverEntry? Driver;
+        public ILightingDevice? Device;
     }
 
     private static void OnSoftwareOutputChanged(bool active)
@@ -579,19 +570,20 @@ internal static class TopLapRgbHostService
 
     private static void TryEmergencyHandback()
     {
-        TongfangKeyboard? keyboard;
-        lock (LifecycleGate) keyboard = _keyboard;
-        TryEmergencyHandback(keyboard);
+        ILightingDevice? device;
+        lock (LifecycleGate) device = _device;
+        TryEmergencyHandback(device);
         try { MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = false; } catch { }
     }
 
-    private static void TryEmergencyHandback(TongfangKeyboard? keyboard)
+    private static void TryEmergencyHandback(ILightingDevice? device)
     {
         try
         {
-            if (keyboard is { } kb && (kb.SoftwareStreaming || kb.Faulted))
+            if (device is { } current && (current.SoftwareStreaming || current.Faulted))
             {
-                if (!kb.HandBackToFirmware()) kb.HandBackBestEffort();
+                if (!current.HandBackToFirmware() && current is TongfangLightingDevice tongfang)
+                    tongfang.HandBackBestEffort();
             }
         }
         catch
@@ -617,7 +609,7 @@ internal static class TopLapRgbHostService
     private static string DescribeStatus()
     {
         if (!string.IsNullOrEmpty(_leaseWarning)) return "虚拟预览（" + _leaseWarning + "）";
-        if (_keyboard != null) return $"{_layoutId} · 逐键 HID 固件 0x{_keyboard.FirmwareVersion:X2} · {_server?.Url}";
+        if (_device != null) return $"{_layoutId} · 逐键 HID · {_server?.Url}";
         if (!string.IsNullOrEmpty(StatusMessage)) return $"{_layoutId} · 虚拟预览（{StatusMessage}）";
         return $"{_layoutId} · 虚拟预览 · {_server?.Url}";
     }
@@ -644,11 +636,18 @@ internal static class TopLapRgbHostService
         {
             _ = Task.Run(async () =>
             {
-                await Task.Delay(ResumeReacquireDelayMs).ConfigureAwait(false);
-                bool active;
-                lock (LifecycleGate) active = Initialized && _server != null;
-                if (!active) return;
-                ReacquireHardwareAfterResume();
+                await Task.Delay(ResumeRecoveryDelayMs).ConfigureAwait(false);
+                TopLapRgbServer? server;
+                lock (LifecycleGate) server = Initialized ? _server : null;
+                if (server == null) return;
+                try
+                {
+                    server.ResumeOutput();
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteError("[toplaprgb] 唤醒恢复异常：" + ex.Message);
+                }
             });
         }
     }
@@ -666,84 +665,6 @@ internal static class TopLapRgbHostService
         catch (Exception ex)
         {
             Logger.WriteError("[toplaprgb] 会话结束交还异常：" + ex.Message);
-        }
-    }
-
-    private static void ReacquireHardwareAfterResume()
-    {
-        TopLapRgbServer? server;
-        KeyboardLayout? layout;
-        TongfangProbeResult? previousProbe;
-        int generation;
-        lock (LifecycleGate)
-        {
-            if (!Initialized || _server == null || _layout == null || _lease == null || _reacquiring) return;
-            _reacquiring = true;
-            server = _server;
-            layout = _layout;
-            generation = _lifecycleGeneration;
-            previousProbe = _probe;
-            _probe = null;
-            _keyboard = null;
-            _pipeline = null;
-        }
-        TongfangProbeResult? probe = null;
-        bool committed = false;
-        try
-        {
-            server.DetachHardware();
-            try { previousProbe?.Dispose(); } catch { }
-            MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = true;
-            Thread.Sleep(LegacyLightingQuiesceMs);
-            probe = TongfangProbe.Probe(ec: new AcpiDriverEcReader());
-            TongfangKeyboard? keyboard = null;
-            TongfangOutputPipeline? pipeline = null;
-            lock (LifecycleGate)
-            {
-                if (generation == _lifecycleGeneration && Initialized && ReferenceEquals(_server, server))
-                {
-                    if (probe.Keyboard != null)
-                    {
-                        keyboard = probe.Keyboard;
-                        pipeline = new TongfangOutputPipeline(layout, probe.LedCapability, keyboard);
-                    }
-                    server.AttachHardware(keyboard, pipeline);
-                    _probe = probe;
-                    _keyboard = keyboard;
-                    _pipeline = pipeline;
-                    committed = true;
-                }
-            }
-            if (!committed)
-            {
-                try { probe.Dispose(); } catch { }
-                return;
-            }
-            if (keyboard != null)
-            {
-                Logger.WriteLine("[toplaprgb] 唤醒重连成功：固件 0x" + keyboard.FirmwareVersion.ToString("X2"));
-            }
-            else
-            {
-                MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = false;
-                Logger.WriteError("[toplaprgb] 唤醒重连未找到逐键键盘：" + probe.Detail);
-            }
-        }
-        catch (Exception ex)
-        {
-            if (!committed)
-            {
-                try { probe?.Dispose(); } catch { }
-                MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = false;
-            }
-            Logger.WriteError("[toplaprgb] 唤醒重连异常：" + ex.GetType().Name + " " + ex.Message);
-        }
-        finally
-        {
-            lock (LifecycleGate)
-            {
-                if (generation == _lifecycleGeneration) _reacquiring = false;
-            }
         }
     }
 
@@ -798,11 +719,11 @@ internal static class TopLapRgbHostService
                 ? stateElement.Deserialize<LightingState>(JsonOpts)
                 : null;
             if (state == null) return null;
-            string layoutId = root.TryGetProperty("layoutId", out var layoutElement)
+            string? layoutId = root.TryGetProperty("layoutId", out var layoutElement)
                 && layoutElement.ValueKind == JsonValueKind.String
                 && !string.IsNullOrWhiteSpace(layoutElement.GetString())
-                    ? layoutElement.GetString()!
-                    : DefaultLayoutId;
+                    ? layoutElement.GetString()
+                    : null;
             var hotkeys = HotkeyConfigJson.ReadHotkeysFromElement(root, msg => Logger.WriteError("[toplaprgb] " + msg));
             return new PersistedState { LayoutId = layoutId, State = state, Hotkeys = hotkeys };
         }
@@ -813,34 +734,67 @@ internal static class TopLapRgbHostService
         }
     }
 
-    private static KeyboardLayout? TryLoadLayout(string layoutId)
+    private static KeyboardLayout? TryLoadLayout(string? layoutId)
     {
+        if (string.IsNullOrWhiteSpace(layoutId)) return null;
         string name = Path.GetFileName(layoutId);
         if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) name += ".json";
+        string? path = FindLayoutPath(name);
+        if (path == null) return null;
         try
         {
-            // 安装布局：布局文件跟 TopLapRgb 程序集一起放在 TopLapRgb\layouts。
-            string bundled = Path.Combine(AppContext.BaseDirectory, TopLapRgbAssemblyProbe.FolderName, "layouts", name);
-            if (File.Exists(bundled)) return KeyboardLayout.LoadFile(bundled);
-            // 开发构建与旧版布局：布局在程序目录或上级目录的 layouts 下。
-            var dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir != null)
-            {
-                string candidate = Path.Combine(dir.FullName, "layouts", name);
-                if (File.Exists(candidate)) return KeyboardLayout.LoadFile(candidate);
-                dir = dir.Parent;
-            }
+            return KeyboardLayout.LoadFile(path);
         }
         catch (Exception ex)
         {
             Logger.WriteError("[toplaprgb] 加载布局失败 " + name + "：" + ex.Message);
+            return null;
+        }
+    }
+
+    private static KeyboardLayout? TryLoadDmiLayout()
+    {
+        try
+        {
+            string? devicesPath = FindFile("devices.json");
+            if (devicesPath == null) return null;
+            string? board = SystemBoardInfo.ReadBoard();
+            if (string.IsNullOrWhiteSpace(board)) return null;
+            string? profile = DeviceLayoutMap.ResolveProfile(File.ReadAllText(devicesPath), board, name => FindLayoutPath(name) != null);
+            if (profile == null) return null;
+            var layout = TryLoadLayout(profile);
+            if (layout != null) Logger.WriteLine($"[toplaprgb] DMI 主板 {board} 匹配 {profile}");
+            return layout;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string? FindLayoutPath(string name)
+    {
+        if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) name += ".json";
+        return FindFile(Path.Combine("layouts", name));
+    }
+
+    private static string? FindFile(string relativePath)
+    {
+        string bundled = Path.Combine(AppContext.BaseDirectory, TopLapRgbAssemblyProbe.FolderName, relativePath);
+        if (File.Exists(bundled)) return bundled;
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            string candidate = Path.Combine(dir.FullName, relativePath);
+            if (File.Exists(candidate)) return candidate;
+            dir = dir.Parent;
         }
         return null;
     }
 
     private sealed class PersistedState
     {
-        public string LayoutId { get; set; } = DefaultLayoutId;
+        public string? LayoutId { get; set; }
         public LightingState? State { get; set; }
         [JsonIgnore]
         public HotkeyConfig? Hotkeys { get; set; }
