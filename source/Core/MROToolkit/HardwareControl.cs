@@ -8,6 +8,7 @@ using MROToolkit.Battery;
 using MROToolkit.Diagnostics;
 using MROToolkit.Gpu;
 using MROToolkit.Hardware;
+using MROToolkit.Helpers;
 
 namespace MROToolkit;
 

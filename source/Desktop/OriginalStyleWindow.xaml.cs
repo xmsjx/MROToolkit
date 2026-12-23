@@ -138,7 +138,7 @@ public partial class OriginalStyleWindow : Window
     private readonly DispatcherTimer _miniSensorTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     // UI 线程看门狗：定时器本身跑在 UI 线程上，所以“该来没来”就等于界面被占住了。
     private readonly DispatcherTimer _uiWatchdog = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private long _uiWatchLast = MROToolkit.Hardware.UnbiasedTime.NowMs();
+    private long _uiWatchLast = MROToolkit.Helpers.UnbiasedTime.NowMs();
     private MROToolkit.Desktop.Services.SensorSnapshot? _lastMiniSnapshot;
     private long _miniLastPushTick;
     private bool _lightingIdleSuspended;
@@ -487,7 +487,7 @@ public partial class OriginalStyleWindow : Window
         _lightingIdleTimer.Start();
         _uiWatchdog.Tick += (_, _) =>
         {
-            long nowTick = MROToolkit.Hardware.UnbiasedTime.NowMs();
+            long nowTick = MROToolkit.Helpers.UnbiasedTime.NowMs();
             long drift = nowTick - _uiWatchLast - (long)_uiWatchdog.Interval.TotalMilliseconds;
             _uiWatchLast = nowTick;
             if (drift >= 400)
@@ -3344,7 +3344,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
     /// </summary>
     private void NoteUiResumeForWatchdogs()
     {
-        Volatile.Write(ref _uiWatchLast, MROToolkit.Hardware.UnbiasedTime.NowMs());
+        Volatile.Write(ref _uiWatchLast, MROToolkit.Helpers.UnbiasedTime.NowMs());
     }
 
     private void OnUserPreferenceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
@@ -8284,7 +8284,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         }
         else if (!_uiWatchdog.IsEnabled)
         {
-            _uiWatchLast = MROToolkit.Hardware.UnbiasedTime.NowMs();
+            _uiWatchLast = MROToolkit.Helpers.UnbiasedTime.NowMs();
             _uiWatchdog.Start();
             UiTrace.Start(Dispatcher);
         }
@@ -8748,14 +8748,14 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             action();
             return;
         }
-        long start = MROToolkit.Hardware.UnbiasedTime.NowMs();
+        long start = MROToolkit.Helpers.UnbiasedTime.NowMs();
         try
         {
             action();
         }
         finally
         {
-            long cost = MROToolkit.Hardware.UnbiasedTime.NowMs() - start;
+            long cost = MROToolkit.Helpers.UnbiasedTime.NowMs() - start;
             if (cost >= 300)
             {
                 Logger.WriteError("[slow-ui] " + tag + " 占用 UI 线程 " + cost + "ms");
