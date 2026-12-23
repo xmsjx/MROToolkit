@@ -11,6 +11,36 @@ namespace MROToolkit.Desktop.Services;
 /// </summary>
 internal static class KeyboardChannelPolicy
 {
+    /// <summary>TopLapRGB 入口仅适用于四分区或单键 RGB 键盘。</summary>
+    internal static bool SupportsTopLapRgbKeyboard(MechrevoHw? hw)
+    {
+        try
+        {
+            if (hw?.IsIp3Mold == true) return false;
+            string forcedKind = EcKeyboardLight.ForcedKindName;
+            if (forcedKind is "four" or "perkey") return true;
+            if (forcedKind is "white" or "single") return false;
+            if (TongfangEcKeyboard.Active)
+            {
+                return TongfangEcKeyboard.Kind is TongfangEcKeyboardKind.HidPerKey
+                    or TongfangEcKeyboardKind.HidFourZone;
+            }
+            if (hw == null) return false;
+            int keyboardType = hw.Capabilities?.KeyboardType ?? 0;
+            if (KeyboardFirmwareEffects.IsFourZoneRgb(keyboardType)
+                || KeyboardFirmwareEffects.IsKnownItePerKey(keyboardType))
+            {
+                return true;
+            }
+            return KeyboardRgb.HasPerKeyHidDevice()
+                || (WpfBackend.rgb is { IsConnected: true } && IsHidKeyboard(hw));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     // 此板的 GCU 键盘电源命令会联动灯带。已选中 HID 通道时，仅由 HID 控制键盘电源。
     internal static bool UsesIndependentHidPower() => UsesIndependentHidPower(BoardWhitelist.ReadBoardProduct());
 
@@ -63,12 +93,11 @@ internal static class KeyboardChannelPolicy
         try
         {
             if (hw?.IsIp3Mold == true) return false;
+            string forcedKind = EcKeyboardLight.ForcedKindName;
+            if (forcedKind is "white" or "single" or "four") return false;
+            // 手动指定单键 RGB：按所选类型显示 HID 面板，不要求 HID 当前在线。
+            if (forcedKind == "perkey") return true;
             if (IsIndependentHidKeyboard(hw)) return true;
-
-            bool perkeyForced = string.Equals(
-                (MROToolkit.AppConfig.GetString("kbd_kind_override") ?? "auto").Trim().ToLowerInvariant(),
-                "perkey",
-                StringComparison.Ordinal);
 
             if (TongfangEcKeyboard.Active)
             {
@@ -77,10 +106,8 @@ internal static class KeyboardChannelPolicy
                 {
                     return true;
                 }
-                // 纠偏显式指定单键 RGB 且 HID 控制器在线时，以实际设备为准；
                 // EC 位同样会把单键键盘报成单区，只要枚举到 048D 逐键接口就按 HID 走。
-                return (perkeyForced && WpfBackend.rgb is { IsConnected: true })
-                    || KeyboardRgb.HasPerKeyHidDevice();
+                return KeyboardRgb.HasPerKeyHidDevice();
             }
             if (hw == null
                 || hw.UsesBaolongda
@@ -92,12 +119,6 @@ internal static class KeyboardChannelPolicy
                 // 能力位会把单键 HID 报成单区（GM6PX0X、GM6IX8B 一类机型）。只要真的枚举到
                 // 逐键 HID 键盘接口，就按 HID 单键处理，不再信能力位。
                 return WpfBackend.rgb is { IsConnected: true } || KeyboardRgb.HasPerKeyHidDevice();
-            }
-            // 用户纠偏优先：显式指定为单键 RGB 且控制器在线时，不再被后面的回落策略拦回。
-            // 只认 perkey —— single/four 是固件分区键盘，不走 HID 单键帧流。
-            if (perkeyForced && WpfBackend.rgb is { IsConnected: true })
-            {
-                return true;
             }
             if (WpfBackend.MachineIsNucUmiFamily)
             {

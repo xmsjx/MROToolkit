@@ -1,8 +1,12 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Linq;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using MROToolkit;
 using MROToolkit.Desktop.Services;
 
@@ -15,27 +19,64 @@ public partial class HidKeyboardWindow : Window
     private OriginalStyleWindow? _powerOwner;
     private bool _powerEditPending;
     private bool _applying;
+    private bool _applyPending;
+    private bool _initializing = true;
+    private int _syncDepth;
     private int _angleMode = -1;
+    private readonly DispatcherTimer _applyTimer;
+    private bool _closed;
 
     private readonly (string Category, LightingCatalog.HidEffectItem[] Items)[] _groups;
     private System.Drawing.Color _color = System.Drawing.Color.FromArgb(0, 120, 255);
     private InlineColorPicker? _colorPicker;
+    private readonly HashSet<ScrollViewer> _wheelScrollViewers = new();
 
     public HidKeyboardWindow(MROToolkit.Desktop.Services.PerKeyRgbView rgb)
     {
         InitializeComponent();
+        _applyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _applyTimer.Tick += async (_, _) =>
+        {
+            _applyTimer.Stop();
+            await ApplyChangesAsync();
+        };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _applyTimer.Stop();
+        };
         MROToolkit.Desktop.Services.EcTakeoverInteraction.Attach(this);
+        EnableComboWheel(CategoryCombo);
+        EnableComboWheel(EffectCombo);
+        EnableComboWheel(StyleCombo);
+        EnableComboWheel(DirectionCombo);
+        EnableComboWheel(InputSourceCombo);
+        EnableComboWheel(FpsCombo);
         _colorPicker = new InlineColorPicker();
-        _colorPicker.ColorChanged += (argb, _) => _color = System.Drawing.Color.FromArgb(argb);
+        _colorPicker.ColorChanged += (argb, _) =>
+        {
+            _color = System.Drawing.Color.FromArgb(argb);
+            ScheduleApply();
+        };
         ColorPickerHost.Children.Add(_colorPicker);
         _rgb = rgb;
         _groups = FilterFamilies(LightingCatalog.VisibleHidEffectFamilies(WpfBackend.HwOrProgram));
         PowerCheck.IsChecked = _rgb.KbPowerOn;
-        PowerCheck.Click += (_, _) => _powerEditPending = true;
+        PowerCheck.Click += (_, _) =>
+        {
+            _powerEditPending = true;
+            ScheduleApply();
+        };
         InputSourceCombo.SelectedIndex = _rgb.UseGlobalInput ? 0 : 1;
         BrightnessSlider.Value = Math.Clamp(_rgb.Brightness, 0, 100);
         BrightnessText.Text = ((int)BrightnessSlider.Value) + "%";
-        BrightnessSlider.ValueChanged += (_, e) => BrightnessText.Text = ((int)e.NewValue) + "%";
+        BrightnessSlider.ValueChanged += (_, e) =>
+        {
+            BrightnessText.Text = ((int)e.NewValue) + "%";
+            ScheduleApply();
+        };
+        FpsCombo.SelectionChanged += (_, _) => ScheduleApply();
+        ExtraCheck.Click += (_, _) => ScheduleApply();
         int savedMode = _rgb.KbHidMode;
         _angleMode = savedMode;
         int selectedGroup = 0;
@@ -78,6 +119,59 @@ public partial class HidKeyboardWindow : Window
             }
         }
         RefreshParams();
+        _initializing = false;
+    }
+
+    private void EnableComboWheel(ComboBox combo)
+    {
+        combo.PreviewMouseWheel += (_, e) =>
+        {
+            if (combo.IsDropDownOpen || combo.Items.Count < 2)
+            {
+                return;
+            }
+            // 未聚焦且没按 Ctrl 时让外层滚动页面，避免滚动页面时误改灯光参数。
+            if (!combo.IsKeyboardFocusWithin && (Keyboard.Modifiers & ModifierKeys.Control) == 0)
+            {
+                return;
+            }
+            int selected = combo.SelectedIndex < 0 ? 0 : combo.SelectedIndex;
+            combo.SelectedIndex = Math.Clamp(selected + (e.Delta < 0 ? 1 : -1), 0, combo.Items.Count - 1);
+            e.Handled = true;
+        };
+        combo.DropDownOpened += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (combo.Template.FindName("PART_Popup", combo) is not Popup { Child: DependencyObject popupRoot }
+                || FindScrollViewer(popupRoot) is not { } scrollViewer
+                || !_wheelScrollViewers.Add(scrollViewer))
+            {
+                return;
+            }
+            scrollViewer.PreviewMouseWheel += (_, e) =>
+            {
+                double lines = SystemParameters.WheelScrollLines < 0 ? 3 : Math.Max(1, SystemParameters.WheelScrollLines);
+                scrollViewer.ScrollToVerticalOffset(scrollViewer.VerticalOffset
+                    - Math.Sign(e.Delta) * lines * 16);
+                e.Handled = true;
+            };
+        });
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        if (root is ScrollViewer scrollViewer)
+        {
+            return scrollViewer;
+        }
+        int childCount = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < childCount; index++)
+        {
+            if (FindScrollViewer(VisualTreeHelper.GetChild(root, index)) is { } found)
+            {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static (string Category, LightingCatalog.HidEffectItem[] Items)[] FilterFamilies(
@@ -92,6 +186,18 @@ public partial class HidKeyboardWindow : Window
             if (kept.Length > 0) list.Add((category, kept));
         }
         return list.ToArray();
+    }
+
+    internal void PrepareWideInline()
+    {
+        if (Content is Grid root)
+        {
+            root.Margin = new Thickness(0);
+            root.VerticalAlignment = VerticalAlignment.Top;
+            root.RowDefinitions[5].Height = GridLength.Auto;
+            if (root.Children.OfType<Grid>().FirstOrDefault(child => Grid.GetRow(child) == 6) is { } footer)
+                footer.Visibility = Visibility.Collapsed;
+        }
     }
 
     internal void ObservePowerFrom(OriginalStyleWindow? owner)
@@ -112,16 +218,25 @@ public partial class HidKeyboardWindow : Window
         {
             return;
         }
-        EffectCombo.Items.Clear();
-        LightingCatalog.HidEffectItem[] effects = _groups[group].Items;
-        for (int i = 0; i < effects.Length; i++)
+        _syncDepth++;
+        try
         {
-            EffectCombo.Items.Add(new ComboBoxItem { Content = effects[i].Name, Tag = i });
+            EffectCombo.Items.Clear();
+            LightingCatalog.HidEffectItem[] effects = _groups[group].Items;
+            for (int i = 0; i < effects.Length; i++)
+            {
+                EffectCombo.Items.Add(new ComboBoxItem { Content = effects[i].Name, Tag = i });
+            }
+            if (EffectCombo.Items.Count > 0)
+            {
+                EffectCombo.SelectedIndex = 0;
+            }
         }
-        if (EffectCombo.Items.Count > 0)
+        finally
         {
-            EffectCombo.SelectedIndex = 0;
+            _syncDepth--;
         }
+        ScheduleApply();
     }
 
     private void Effect_Changed(object sender, SelectionChangedEventArgs e)
@@ -133,20 +248,31 @@ public partial class HidKeyboardWindow : Window
             StyleRow.Visibility = Visibility.Collapsed;
             return;
         }
-        foreach (LightingCatalog.HidStyleItem style in effect.Styles)
+        _syncDepth++;
+        try
         {
-            StyleCombo.Items.Add(new ComboBoxItem { Content = style.StyleName, Tag = style });
+            foreach (LightingCatalog.HidStyleItem style in effect.Styles)
+            {
+                StyleCombo.Items.Add(new ComboBoxItem { Content = style.StyleName, Tag = style });
+            }
+            StyleRow.Visibility = effect.Styles.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+            if (StyleCombo.Items.Count > 0)
+            {
+                StyleCombo.SelectedIndex = 0;
+            }
         }
-        StyleRow.Visibility = effect.Styles.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-        if (StyleCombo.Items.Count > 0)
+        finally
         {
-            StyleCombo.SelectedIndex = 0;
+            _syncDepth--;
         }
+        RefreshParams();
+        ScheduleApply();
     }
 
     private void Style_Changed(object sender, SelectionChangedEventArgs e)
     {
         RefreshParams();
+        ScheduleApply();
     }
 
     private LightingCatalog.HidEffectItem? SelectedEffect =>
@@ -200,6 +326,19 @@ public partial class HidKeyboardWindow : Window
     }
 
     private void RefreshParams()
+    {
+        _syncDepth++;
+        try
+        {
+            RefreshParamsCore();
+        }
+        finally
+        {
+            _syncDepth--;
+        }
+    }
+
+    private void RefreshParamsCore()
     {
         int mode = HidStreamerEffects.ToLocalModeFromSelection(SelectedMode);
         bool customFrame = LightingCatalog.IsCustomFrame(mode);
@@ -444,6 +583,7 @@ public partial class HidKeyboardWindow : Window
                 BuildMultiColors(_rgb.StaticColors, 10);
             }
         }
+        ScheduleApply();
     }
 
     private void MultiColor_Click(object sender, RoutedEventArgs e)
@@ -472,6 +612,7 @@ public partial class HidKeyboardWindow : Window
         palette[paletteIndex] = picked;
         button.Background = new System.Windows.Media.SolidColorBrush(
             System.Windows.Media.Color.FromArgb(picked.A, picked.R, picked.G, picked.B));
+        ScheduleApply();
     }
 
     private void Extra1_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -480,6 +621,7 @@ public partial class HidKeyboardWindow : Window
         {
             Extra1Text.Text = ((int)e.NewValue).ToString();
         }
+        ScheduleApply();
     }
 
     private void Extra2_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -488,6 +630,7 @@ public partial class HidKeyboardWindow : Window
         {
             Extra2Text.Text = ((int)e.NewValue).ToString();
         }
+        ScheduleApply();
     }
 
     private void Extra3_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -496,6 +639,7 @@ public partial class HidKeyboardWindow : Window
         {
             Extra3Text.Text = ((int)e.NewValue).ToString();
         }
+        ScheduleApply();
     }
 
     private void SyncColorPicker()
@@ -512,6 +656,7 @@ public partial class HidKeyboardWindow : Window
         {
             SpeedText.Text = ((int)e.NewValue).ToString();
         }
+        ScheduleApply();
     }
 
     private void Angle_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -520,6 +665,7 @@ public partial class HidKeyboardWindow : Window
         {
             AngleText.Text = ((int)e.NewValue) + "°";
         }
+        ScheduleApply();
     }
 
     private void InputSource_Changed(object sender, SelectionChangedEventArgs e)
@@ -527,6 +673,7 @@ public partial class HidKeyboardWindow : Window
         if (InputSourceCombo.SelectedItem is ComboBoxItem item && item.Tag is string text && int.TryParse(text, out int global))
         {
             _rgb.UseGlobalInput = global != 0;
+            ScheduleApply();
         }
     }
 
@@ -538,6 +685,7 @@ public partial class HidKeyboardWindow : Window
         }
         AngleSlider.Value = angle;
         _rgb.WaveAngle = angle;
+        ScheduleApply();
     }
 
     private void ApplyEffectParams(int mode)
@@ -698,99 +846,127 @@ public partial class HidKeyboardWindow : Window
         SelectedStyleItem?.Mode
             ?? SelectedEffect?.Styles[0].Mode ?? _groups[0].Items[0].Styles[0].Mode;
 
-    private async void Apply_Click(object sender, RoutedEventArgs e)
+    private void ScheduleApply()
     {
-        if (_applying)
+        if (_closed || _initializing || _syncDepth > 0
+            || TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected)
         {
             return;
         }
-        _applying = true;
-        _powerEditPending = false;
-        PowerCheck.IsEnabled = false;
-        bool power = PowerCheck.IsChecked == true;
-        bool powerWasOn = _powerOwner?.DisplayedLightPower(LightingTopics.Keyboard) ?? _rgb.KbPowerOn;
-        try
+        _applyTimer.Stop();
+        _applyTimer.Start();
+    }
+
+    private async Task ApplyChangesAsync()
+    {
+        if (_closed) return;
+        if (TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected)
         {
-            if (!_rgb.IsConnected && !await _rgb.EnsureHidReadyAsync() && !_rgb.Connect())
-            {
-                StatusText.Text = (power ? WpfStrings.HidKeyboardWindow_xaml_Text_9 : WpfStrings.HidKeyboardWindow_xaml_Text_7)
-                    + _rgb.LastError;
-                return;
-            }
-            _rgb.KbPowerOn = power;
-            if (!power)
-            {
-                await Task.Run(_rgb.StopCurrentEffect);
-                _rgb.SaveConfig();
-                PublishAppliedPower(power, powerWasOn);
-                StatusText.Text = WpfStrings.HidKeyboardWindow_xaml_Text_8;
-                return;
-            }
-            int brightness = Math.Clamp((int)Math.Round(BrightnessSlider.Value), 0, 100);
-            _rgb.Brightness = brightness;
-            int localMode = HidStreamerEffects.ToLocalModeFromSelection(SelectedMode);
-            ApplyEffectParams(localMode);
-            if (FpsCombo.SelectedItem is ComboBoxItem fpsItem
-                && fpsItem.Tag is string fpsText
-                && int.TryParse(fpsText, out int fps))
-            {
-                _rgb.TargetFps = Math.Clamp(fps, 15, 60);
-            }
-            if (HidStreamerEffects.IsFirmware(localMode))
-            {
-                if (LightingCatalog.IsCustomFrame(localMode))
-                {
-                    await ApplyCustomFrameAsync();
-                    PublishAppliedPower(power, powerWasOn);
-                    return;
-                }
-                if (!await Task.Run(() => _rgb.RestartMode(localMode, persist: true)))
-                {
-                    StatusText.Text = "键盘未接受固件灯效";
-                    return;
-                }
-            }
-            else
-            {
-                await Task.Run(() =>
-                {
-                    _rgb.StartMode(localMode);
-                    _rgb.ApplyBrightnessToDevice();
-                });
-            }
-            if (LightingCatalog.IsUserEffectMode(localMode)) _rgb.SelectUserEffectMode(localMode);
-            _rgb.KbHidMode = localMode;
-            _rgb.SaveConfig();
-            //  （当前设备）：HID 键盘亮度是连续的 0..100 ⇒ 精确值也写进通道存档，
-            //   开机重放才能还原到这个百分比（rgb.cfg 只是设备侧副本）。
+            Logger.WriteErrorIfChanged("hid-toplaprgb-editor-skip",
+                "[hid-fx] 键盘灯效来源=TopLapRGB ⇒ 跳过编辑器 HID 下发");
+            return;
+        }
+        if (_applying)
+        {
+            _applyPending = true;
+            return;
+        }
+        do
+        {
+            _applyPending = false;
+            _applying = true;
+            _powerEditPending = false;
+            PowerCheck.IsEnabled = false;
             try
             {
-                var savedChannel = MROToolkit.Desktop.Services.WpfBackend
-                    .LoadLightChannelSettings("Keyboard/Ctrl", "hid:" + localMode) with
-                {
-                    Effect = "hid:" + localMode,
-                    BrightnessPct = brightness,
-                    Light = MROToolkit.Desktop.Services.WpfBackend.MapPercentToLevel(brightness)
-                };
-                MROToolkit.Desktop.Services.WpfBackend.SaveLightChannelSettings("Keyboard/Ctrl", savedChannel);
+                await ApplyCurrentAsync();
             }
             catch (Exception ex)
             {
-                Logger.WriteLine("[light-cfg] 单键 RGB 亮度存档失败：" + ex.GetType().Name);
+                StatusText.Text = WpfStrings.CpuTuningWindow_xaml_Text_6 + ex.Message;
             }
+            finally
+            {
+                _applying = false;
+                PowerCheck.IsEnabled = true;
+                PowerCheck.IsChecked = _powerOwner?.DisplayedLightPower(LightingTopics.Keyboard) ?? _rgb.KbPowerOn;
+            }
+        } while (_applyPending && !_closed);
+    }
+
+    private async Task ApplyCurrentAsync()
+    {
+        bool power = PowerCheck.IsChecked == true;
+        bool powerWasOn = _powerOwner?.DisplayedLightPower(LightingTopics.Keyboard) ?? _rgb.KbPowerOn;
+        if (!_rgb.IsConnected && !await _rgb.EnsureHidReadyAsync() && !_rgb.Connect())
+        {
+            StatusText.Text = (power ? WpfStrings.HidKeyboardWindow_xaml_Text_9 : WpfStrings.HidKeyboardWindow_xaml_Text_7)
+                + _rgb.LastError;
+            return;
+        }
+        _rgb.KbPowerOn = power;
+        if (!power)
+        {
+            await Task.Run(_rgb.StopCurrentEffect);
+            _rgb.SaveConfig();
             PublishAppliedPower(power, powerWasOn);
-            StatusText.Text = WpfStrings.HidKeyboardWindow_xaml_Text_10;
+            StatusText.Text = WpfStrings.HidKeyboardWindow_xaml_Text_8;
+            return;
+        }
+        int brightness = Math.Clamp((int)Math.Round(BrightnessSlider.Value), 0, 100);
+        _rgb.Brightness = brightness;
+        int localMode = HidStreamerEffects.ToLocalModeFromSelection(SelectedMode);
+        ApplyEffectParams(localMode);
+        if (FpsCombo.SelectedItem is ComboBoxItem fpsItem
+            && fpsItem.Tag is string fpsText
+            && int.TryParse(fpsText, out int fps))
+        {
+            _rgb.TargetFps = Math.Clamp(fps, 15, 60);
+        }
+        if (HidStreamerEffects.IsFirmware(localMode))
+        {
+            if (LightingCatalog.IsCustomFrame(localMode))
+            {
+                await ApplyCustomFrameAsync();
+                PublishAppliedPower(power, powerWasOn);
+                return;
+            }
+            if (!await Task.Run(() => _rgb.RestartMode(localMode, persist: true)))
+            {
+                StatusText.Text = "键盘未接受固件灯效";
+                return;
+            }
+        }
+        else
+        {
+            await Task.Run(() =>
+            {
+                _rgb.StartMode(localMode);
+                _rgb.ApplyBrightnessToDevice();
+            });
+        }
+        if (LightingCatalog.IsUserEffectMode(localMode)) _rgb.SelectUserEffectMode(localMode);
+        _rgb.KbHidMode = localMode;
+        _rgb.SaveConfig();
+        //  （当前设备）：HID 键盘亮度是连续的 0..100 ⇒ 精确值也写进通道存档，
+        //   开机重放才能还原到这个百分比（rgb.cfg 只是设备侧副本）。
+        try
+        {
+            var savedChannel = MROToolkit.Desktop.Services.WpfBackend
+                .LoadLightChannelSettings("Keyboard/Ctrl", "hid:" + localMode) with
+            {
+                Effect = "hid:" + localMode,
+                BrightnessPct = brightness,
+                Light = MROToolkit.Desktop.Services.WpfBackend.MapPercentToLevel(brightness)
+            };
+            MROToolkit.Desktop.Services.WpfBackend.SaveLightChannelSettings("Keyboard/Ctrl", savedChannel);
         }
         catch (Exception ex)
         {
-            StatusText.Text = WpfStrings.CpuTuningWindow_xaml_Text_6 + ex.Message;
+            Logger.WriteLine("[light-cfg] 单键 RGB 亮度存档失败：" + ex.GetType().Name);
         }
-        finally
-        {
-            _applying = false;
-            PowerCheck.IsEnabled = true;
-            PowerCheck.IsChecked = _powerOwner?.DisplayedLightPower(LightingTopics.Keyboard) ?? _rgb.KbPowerOn;
-        }
+        PublishAppliedPower(power, powerWasOn);
+        StatusText.Text = WpfStrings.HidKeyboardWindow_xaml_Text_10;
     }
 
     private void PublishAppliedPower(bool power, bool powerWasOn)
@@ -826,7 +1002,8 @@ public partial class HidKeyboardWindow : Window
         editor.ShowDialog();
         if (_rgb.HasSavedCustomFrame)
         {
-            StatusText.Text = "自定义画面已保存，可点「应用」下发到键盘。";
+            StatusText.Text = "自定义画面已保存，将自动下发到键盘。";
+            ScheduleApply();
         }
     }
 
@@ -838,6 +1015,7 @@ public partial class HidKeyboardWindow : Window
         editor.ShowDialog();
         RefreshParams();
         StatusText.Text = "自定义灯效编辑窗口已关闭。";
+        ScheduleApply();
     }
 
     private void Close_Click(object sender, RoutedEventArgs e)

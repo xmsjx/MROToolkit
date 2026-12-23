@@ -13,6 +13,10 @@ internal static class LightingFacts
     /// <summary>固件键盘面板可见灯效（按键盘类型裁剪）。</summary>
     internal static IReadOnlyList<(string Id, string Label)> VisibleFirmwareKeyboardEffects(int keyboardType)
     {
+        string forcedKind = EcKeyboardLight.ForcedKindName;
+        if (forcedKind == "white") return System.Array.Empty<(string, string)>();
+        if (forcedKind == "single") keyboardType = 1;
+        if (forcedKind == "four") keyboardType = 2;
         return KeyboardFirmwareEffects.Visible(keyboardType);
     }
 

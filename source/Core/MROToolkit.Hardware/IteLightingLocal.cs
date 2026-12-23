@@ -305,7 +305,14 @@ internal static class IteLightingLocal
                 lettering ? (byte)1 : (byte)(mappedEffect == 3 ? 1 : 0),
                 (byte)Math.Clamp(save, 0, 1)
             };
+            if (control == ControlLightbar && effect == "Wave")
+            {
+                string direction = LightingSettingsStore.Load("HidLightbar/Ctrl", effect).Direction;
+                if (direction is "LeftRight" or "RightLeft")
+                    packet[7] = direction == "RightLeft" ? (byte)2 : (byte)1;
+            }
             bool ok = dev.SetFeature(packet);
+
             if (mappedEffect == 1)
             {
                 System.Threading.Thread.Sleep(100);

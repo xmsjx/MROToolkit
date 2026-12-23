@@ -78,6 +78,9 @@ param(
     # - the vendor console key tree HKLM\SOFTWARE\OEM\GamingCenter2
     # -LmOwnedOnly wins if both switches are passed (fail-safe: we never purge by accident).
     [switch]$PurgeVendor,
+    # Clear only the GCU registry binding (service registration + install marker) before an
+    # in-app GCU import; no files, firewall rule, autostart task, driver or vendor key are touched.
+    [switch]$ClearBinding,
     # : passed by the Inno uninstaller only. Means "never create -LogDir", so this script
     # cannot resurrect <ProgramData>\L-Mechrevo (which the uninstaller deletes as its last step).
     # Logging degrades to "no -LogDir log file" when the directory is absent; all steps still run.
@@ -297,7 +300,17 @@ function Remove-InstallMarker {
 # readable and testable. Order kept from the pre-change script:
 # autostart task -> [service: gated] -> firewall -> [driver: gated] -> install marker.
 function Invoke-GcuUninstallCleanup {
-    param([switch]$LmOwnedOnly, [switch]$KeepDriver, [switch]$PurgeVendor)
+    param([switch]$LmOwnedOnly, [switch]$KeepDriver, [switch]$PurgeVendor, [switch]$ClearBinding)
+
+    if ($ClearBinding) {
+        Write-Log '  -ClearBinding: stopping/deleting the GCUBridge/GCUService services and removing the install marker only'
+        Remove-GcuService
+        if (Get-Service -Name 'GCUService' -ErrorAction SilentlyContinue) {
+            Remove-SingleGcuService -Name 'GCUService'
+        }
+        Remove-InstallMarker
+        return
+    }
 
     # : -LmOwnedOnly is the fail-safe and wins if both are passed, so a caller that
     # accidentally sets both can never trigger the vendor purge. Only the uninstaller passes
@@ -376,6 +389,7 @@ try {
     Write-Log ("KeepDriver  = {0}" -f [bool]$KeepDriver)
     Write-Log ("LmOwnedOnly = {0}" -f [bool]$LmOwnedOnly)
     Write-Log ("PurgeVendor = {0}" -f [bool]$PurgeVendor)
+    Write-Log ("ClearBinding = {0}" -f [bool]$ClearBinding)
     Write-Log ("DryRun      = {0}" -f [bool]$DryRun)
 
     if ($DryRun) {
@@ -383,7 +397,7 @@ try {
         exit 0
     }
 
-    Invoke-GcuUninstallCleanup -LmOwnedOnly:$LmOwnedOnly -KeepDriver:$KeepDriver -PurgeVendor:$PurgeVendor
+    Invoke-GcuUninstallCleanup -LmOwnedOnly:$LmOwnedOnly -KeepDriver:$KeepDriver -PurgeVendor:$PurgeVendor -ClearBinding:$ClearBinding
     Write-Log 'GCU uninstall OK'
     exit 0
 }

@@ -413,7 +413,7 @@ public partial class App : Application
         {
             LockKeyOsdService.Start();
         }
-        // 暂不补充九键映射：Fn+SCRLK 只显示 ScrollLock OSD，不改键码。
+        // Fn+SCRLK 由 ScrollLock 状态驱动 NUC 数字层；ScrollLock 状态不映射为 NumLock OSD。
         // Wi-Fi / 蓝牙：和 OpenRevo 一样用 Windows Radio 状态轮询，
         // 系统里切换也能同步 OSD / 开关状态；只读探测，不改变硬件策略。
         if (!string.Equals(Environment.GetEnvironmentVariable("LMECHREVO_DISABLE_RADIO"), "1", StringComparison.Ordinal))

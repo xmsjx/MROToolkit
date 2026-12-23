@@ -219,6 +219,7 @@ public class EmdoorEwmiProtocolTests
     {
         EmdoorEwmiSnapshot snapshot = new(
             0,
+            0,
             "1.0.1.0",
             "OemWMIMethod.InstanceName='ACPI\\PNP0C14\\HWMI_0'",
             EmdoorEwmiPerformanceMode.Unknown,

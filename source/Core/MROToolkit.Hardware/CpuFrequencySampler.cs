@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,51 +11,36 @@ internal enum CpuFrequencySource
 {
 	None,
 	IntelAperfMperf,
-	NtPowerInformation,
-	PdhPerCore
+	PdhPerCore,
+	PdhActualFrequency
 }
 
 /// <summary>
-/// 全核 CPU 有效频率采样：Intel APERF/MPERF → Windows 处理器电源接口 → 分核心 PDH。
+/// 全核 CPU 频率采样。优先读取 Windows 整体频率，缺失时按平台回退硬件计数或 PDH 换算。
 /// </summary>
 internal sealed class CpuFrequencySampler : IDisposable
 {
 	private const string CategoryName = "Processor Information";
 	private const string CounterName = "% Processor Performance";
-	private const int ProcessorInformation = 11;
 	private const long AperfFreshMs = 8000;
+	private const long PdhFreshMs = 8000;
 	private const double FallbackMaximumFrequencyMultiplier = 2.0;
-
-	[StructLayout(LayoutKind.Sequential)]
-	private struct ProcessorPowerInformation
-	{
-		public uint Number;
-		public uint MaxMhz;
-		public uint CurrentMhz;
-		public uint MhzLimit;
-		public uint MaxIdleState;
-		public uint CurrentIdleState;
-	}
-
-	[DllImport("powrprof.dll")]
-	private static extern int CallNtPowerInformation(
-		int informationLevel,
-		IntPtr inputBuffer,
-		uint inputBufferLength,
-		IntPtr outputBuffer,
-		uint outputBufferLength);
 
 	private sealed record PdhCoreCounter(
 		PerformanceCounter Counter,
 		int BaseMhz,
 		int MaximumMhz,
-		string Instance);
+		string Instance)
+	{
+		internal long LastSampleTick { get; set; } = Environment.TickCount64;
+	}
 
 	private readonly object _sync = new();
 	private readonly IntelAperfFrequencyReader _aperfReader = new();
 	private readonly int _packageBaseMhz;
 	private readonly int _packageMaximumMhz;
 	private List<PdhCoreCounter>? _pdhCounters;
+	private PdhCoreCounter? _pdhActualCounter;
 	private int _initializingPdh;
 	private long _nextPdhInitializationTick;
 	private int _measuringAperf;
@@ -93,8 +77,8 @@ internal sealed class CpuFrequencySampler : IDisposable
 	internal string SourceLabel => Source switch
 	{
 		CpuFrequencySource.IntelAperfMperf => "Intel APERF/MPERF",
-		CpuFrequencySource.NtPowerInformation => "Windows 处理器电源接口",
 		CpuFrequencySource.PdhPerCore => "分核心性能计数器",
+		CpuFrequencySource.PdhActualFrequency => "Windows Actual Frequency",
 		_ => "CPU 频率"
 	};
 
@@ -109,24 +93,32 @@ internal sealed class CpuFrequencySampler : IDisposable
 			}
 		}
 
-		ScheduleAperfMeasurement();
-		if (TryGetFreshAperf(out int aperfMhz))
-		{
-			SetSource(CpuFrequencySource.IntelAperfMperf);
-			return aperfMhz;
-		}
-
-		if (TrySampleNtPowerInformation(out int ntMhz))
-		{
-			SetSource(CpuFrequencySource.NtPowerInformation);
-			return ntMhz;
-		}
-
 		StartPdhInitialization();
+		int? actualMhz = SamplePdhActualFrequency();
+		if (actualMhz.HasValue)
+		{
+			SetSource(CpuFrequencySource.PdhActualFrequency);
+			return actualMhz;
+		}
+
+		if (CpuVendor.IsIntel)
+		{
+			ScheduleAperfMeasurement();
+			if (TryGetFreshAperf(out int aperfMhz))
+			{
+				SetSource(CpuFrequencySource.IntelAperfMperf);
+				return aperfMhz;
+			}
+		}
+
 		int? pdhMhz = SamplePdhPerCore();
 		if (pdhMhz.HasValue)
 		{
 			SetSource(CpuFrequencySource.PdhPerCore);
+		}
+		else
+		{
+			SetSource(CpuFrequencySource.None);
 		}
 		return pdhMhz;
 	}
@@ -166,6 +158,7 @@ internal sealed class CpuFrequencySampler : IDisposable
 		Task.Run(() =>
 		{
 			bool ok = false;
+			long startedAt = Environment.TickCount64;
 			try
 			{
 				ok = _aperfReader.TrySample(_packageBaseMhz, out int mhz, out _);
@@ -174,7 +167,7 @@ internal sealed class CpuFrequencySampler : IDisposable
 					if (ok && !_disposed && mhz > 0)
 					{
 						_aperfMhz = mhz;
-						_aperfSampledAtTick = Environment.TickCount64;
+						_aperfSampledAtTick = startedAt;
 					}
 					_nextAperfMeasurementTick = Environment.TickCount64 + (ok ? 1000 : 5000);
 				}
@@ -196,65 +189,6 @@ internal sealed class CpuFrequencySampler : IDisposable
 			TaskScheduler.Default);
 	}
 
-	private bool TrySampleNtPowerInformation(out int averageMhz)
-	{
-		averageMhz = 0;
-		int processorCount = ProcessorAffinity.ActiveLogicalProcessorCount();
-		if (processorCount <= 0)
-		{
-			return false;
-		}
-		int itemSize = Marshal.SizeOf<ProcessorPowerInformation>();
-		int bufferSize = checked(itemSize * processorCount);
-		IntPtr buffer = Marshal.AllocHGlobal(bufferSize);
-		try
-		{
-			int status = CallNtPowerInformation(
-				ProcessorInformation, IntPtr.Zero, 0u, buffer, (uint)bufferSize);
-			if (status != 0)
-			{
-				return false;
-			}
-
-			long total = 0;
-			int valid = 0;
-			for (int i = 0; i < processorCount; i++)
-			{
-				ProcessorPowerInformation item = Marshal.PtrToStructure<ProcessorPowerInformation>(
-					IntPtr.Add(buffer, i * itemSize));
-				if (item.CurrentMhz == 0 || item.CurrentMhz > 12000)
-				{
-					continue;
-				}
-				int maximumMhz = (int)Math.Max(item.MaxMhz, item.MhzLimit);
-				if (maximumMhz <= 0)
-				{
-					maximumMhz = _packageMaximumMhz;
-				}
-				if (!IsWithinPlausibleRange(item.CurrentMhz, _packageBaseMhz, maximumMhz))
-				{
-					continue;
-				}
-				total += item.CurrentMhz;
-				valid++;
-			}
-			if (valid == 0)
-			{
-				return false;
-			}
-			averageMhz = (int)Math.Round((double)total / valid);
-			return averageMhz > 0;
-		}
-		catch
-		{
-			return false;
-		}
-		finally
-		{
-			Marshal.FreeHGlobal(buffer);
-		}
-	}
-
 	private void StartPdhInitialization()
 	{
 		long now = Environment.TickCount64;
@@ -274,8 +208,10 @@ internal sealed class CpuFrequencySampler : IDisposable
 	private void InitializePdhCounters()
 	{
 		List<PdhCoreCounter>? created = null;
+		PdhCoreCounter? actual = null;
 		try
 		{
+			actual = TryCreatePdhCounter("Actual Frequency", "_Total", 0, 0);
 			PerformanceCounterCategory category = new(CategoryName);
 			string[] names = category.GetInstanceNames();
 			Array.Sort(names, StringComparer.OrdinalIgnoreCase);
@@ -289,26 +225,28 @@ internal sealed class CpuFrequencySampler : IDisposable
 				}
 				int baseMhz = _packageBaseMhz;
 				int maximumMhz = _packageMaximumMhz;
-				ProcessorAffinity.RunOn(target, () =>
+				if (CpuVendor.IsIntel)
 				{
-					(int coreBase, int coreMaximum) = ReadIntelFrequencyInfo();
-					if (coreBase > 0)
+					ProcessorAffinity.RunOn(target, () =>
 					{
-						baseMhz = coreBase;
-					}
-					if (coreMaximum > 0)
-					{
-						maximumMhz = coreMaximum;
-					}
-					return true;
-				});
+						(int coreBase, int coreMaximum) = ReadIntelFrequencyInfo();
+						if (coreBase > 0)
+						{
+							baseMhz = coreBase;
+						}
+						if (coreMaximum > 0)
+						{
+							maximumMhz = coreMaximum;
+						}
+						return true;
+					});
+				}
 				if (baseMhz <= 0)
 				{
 					continue;
 				}
-				PerformanceCounter counter = new(CategoryName, CounterName, instance, readOnly: true);
-				counter.NextValue();
-				created.Add(new PdhCoreCounter(counter, baseMhz, maximumMhz, instance));
+				PdhCoreCounter? counter = TryCreatePdhCounter(CounterName, instance, baseMhz, maximumMhz);
+				if (counter != null) created.Add(counter);
 			}
 			lock (_sync)
 			{
@@ -317,9 +255,11 @@ internal sealed class CpuFrequencySampler : IDisposable
 					DisposePdhCounters(created);
 					created = null;
 				}
-				else if (created.Count > 0)
+				else if (created.Count > 0 || actual != null)
 				{
 					_pdhCounters = created;
+					_pdhActualCounter = actual;
+					actual = null;
 					created = null;
 				}
 				else
@@ -338,9 +278,59 @@ internal sealed class CpuFrequencySampler : IDisposable
 		}
 		finally
 		{
+			actual?.Counter.Dispose();
 			Interlocked.Exchange(ref _initializingPdh, 0);
 		}
 	}
+
+	private static PdhCoreCounter? TryCreatePdhCounter(string name, string instance, int baseMhz, int maximumMhz)
+	{
+		PerformanceCounter? counter = null;
+		try
+		{
+			counter = new PerformanceCounter(CategoryName, name, instance, readOnly: true);
+			counter.NextValue();
+			return new PdhCoreCounter(counter, baseMhz, maximumMhz, instance);
+		}
+		catch
+		{
+			counter?.Dispose();
+			return null;
+		}
+	}
+
+	private int? SamplePdhActualFrequency()
+	{
+		PdhCoreCounter? counter;
+		lock (_sync)
+		{
+			counter = _disposed ? null : _pdhActualCounter;
+		}
+		if (counter == null) return null;
+		try
+		{
+			float? value = ReadPdhValue(counter);
+			return value.HasValue ? ValidateActualMhz(value.Value) : null;
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static float? ReadPdhValue(PdhCoreCounter item)
+	{
+		long sampledAt = Environment.TickCount64;
+		long previousTick = item.LastSampleTick;
+		item.LastSampleTick = 0;
+		float value = item.Counter.NextValue();
+		item.LastSampleTick = sampledAt;
+		// 长时间停读后的首份差分只用于重建基线。
+		return IsFreshInterval(previousTick, sampledAt, PdhFreshMs) ? value : null;
+	}
+
+	internal static int? ValidateActualMhz(double mhz) =>
+		double.IsFinite(mhz) && mhz >= 1 && mhz <= 12000 ? (int)Math.Round(mhz) : null;
 
 	private int? SamplePdhPerCore()
 	{
@@ -360,7 +350,7 @@ internal sealed class CpuFrequencySampler : IDisposable
 		{
 			try
 			{
-				float percent = item.Counter.NextValue();
+				float percent = ReadPdhValue(item) ?? float.NaN;
 				if (!float.IsFinite(percent) || percent <= 0f)
 				{
 					continue;
@@ -415,6 +405,9 @@ internal sealed class CpuFrequencySampler : IDisposable
 			_source = source;
 		}
 	}
+
+	internal static bool IsFreshInterval(long previousTick, long now, long maximumAgeMs) =>
+		previousTick > 0 && now > previousTick && now - previousTick <= maximumAgeMs;
 
 	internal static bool IsWithinPlausibleRange(double mhz, int baseMhz, int reportedMaxMhz)
 	{
@@ -509,6 +502,7 @@ internal sealed class CpuFrequencySampler : IDisposable
 	public void Dispose()
 	{
 		List<PdhCoreCounter>? counters;
+		PdhCoreCounter? actual;
 		lock (_sync)
 		{
 			if (_disposed)
@@ -518,8 +512,11 @@ internal sealed class CpuFrequencySampler : IDisposable
 			_disposed = true;
 			counters = _pdhCounters;
 			_pdhCounters = null;
+			actual = _pdhActualCounter;
+			_pdhActualCounter = null;
 		}
 		_aperfReader.Dispose();
 		DisposePdhCounters(counters);
+		actual?.Counter.Dispose();
 	}
 }

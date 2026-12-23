@@ -15,6 +15,10 @@ public static class WpfStrings
         => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", System.StringComparison.OrdinalIgnoreCase) ? zh : en;
 
     public static string ExternalBatteryCard_Title => Get("ExternalBatteryCard_Title");
+    public static string ArgusHardwareReference => Get("ArgusHardwareReference");
+    public static string LightingDirection => Get("LightingDirection");
+    public static string LightingLeftRight => Get("LightingLeftRight");
+    public static string LightingRightLeft => Get("LightingRightLeft");
     public static string ExternalBatteryCard_Description => Get("ExternalBatteryCard_Description");
     public static string CloudIcc_Content => L("云端获取", "Get from cloud");
     public static string WujieFanTableLicense => L("Qxingyue/-14XA-Uniwill-EC- — 无界风扇 table 控制协议参考（无 LICENSE 文件）", "Qxingyue/-14XA-Uniwill-EC- - reference for the Wujie fan table control protocol (no LICENSE file)");
@@ -1156,6 +1160,7 @@ public static class WpfStrings
     public static string KeyboardLightingSwitchToTopLapRgb => L("切换到 TopLapRGB", "Switch to TopLapRGB");
     public static string KeyboardLightingSwitchToNative => L("切回 MRT 原生", "Switch to MRT native");
     public static string KeyboardLightingNativeLockedHint => L("当前由 TopLapRGB 接管键盘灯效，点『打开控制台』调节；切回 MRT 原生后可在此编辑。", "Keyboard lighting is controlled by TopLapRGB. Use \"Open console\" to adjust; switch back to MRT native to edit here.");
+    public static string KeyboardLightingWideLockedHint => L("当前由 TopLapRGB 接管键盘灯效，可通过『独立窗口』打开控制台；切回 MRT 原生后可在此编辑。", "Keyboard lighting is controlled by TopLapRGB. Use \"Separate window\" to open the console; switch back to MRT native to edit here.");
     public static string KeyboardLightingOpenConsole => L("打开控制台", "Open console");
     public static string KeyboardLightingSwitching => L("正在切换…", "Switching...");
     public static string KeyboardLightingSwitchToTopLapRgbFailed => L("切换到 TopLapRGB 失败，已回退 MRT 原生。", "Failed to switch to TopLapRGB; reverted to MRT native.");

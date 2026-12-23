@@ -299,6 +299,7 @@ internal static class EmdoorEwmi
 				MarkTransportFailure();
 			}
 		}
+		long modeSampledAt = Environment.TickCount64;
 
 		List<EmdoorEwmiFanReading> fans = new(2);
 		for (byte index = 0; index < 2; index++)
@@ -369,6 +370,7 @@ internal static class EmdoorEwmi
 		}
 		return new EmdoorEwmiSnapshot(
 			Environment.TickCount64,
+			modeSampledAt,
 			client.ProtocolVersion,
 			client.InstancePath,
 			mode,

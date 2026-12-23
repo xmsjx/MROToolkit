@@ -176,7 +176,7 @@ internal static class NucFanTable
             return false;
         }
         int value = enabled
-            ? 0x80 | (Math.Clamp(speedMs, 100, 12700) / 100)
+            ? 0x80 | (Math.Clamp(speedMs, 100, 1500) / 100)
             : 0x81;
         if (!TryWrite(FanRamp, value))
         {

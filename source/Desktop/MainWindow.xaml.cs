@@ -15,6 +15,7 @@ using MROToolkit.Display;
 using MROToolkit.Desktop.Services;
 using MROToolkit.Desktop.Resources;
 using Microsoft.Win32;
+using Microsoft.Web.WebView2.Core;
 namespace MROToolkit.Desktop;
 
 public partial class MainWindow : Window
@@ -120,12 +121,26 @@ public partial class MainWindow : Window
     private readonly List<(string Key, Button Button, TextBlock State, string Label)> _quickTileButtons = new();
     private readonly Dictionary<string, bool> _quickTilePending = new();
     private readonly Dictionary<string, long> _quickTilePendingTick = new();
-    /// <summary>：每张灯光卡的 150 ms 合并计时器；重建卡片时统一 Stop（避免对已拆掉的卡补发旧值）。</summary>
-    private readonly List<DispatcherTimer> _lightCardApplyTimers = new();
-    private Window? _inlineLightEditorWindow;
     private readonly List<LightEditorWindow> _inlineLightEditors = new();
+    private HidKeyboardWindow? _inlineHidKeyboardEditor;
+    private Microsoft.Web.WebView2.Wpf.WebView2? _wideTopLapRgbWebView;
+    private Border? _wideTopLapRgbConsoleHost;
+    private Window? _wideTopLapRgbSeparateWindowHost;
+    private Microsoft.Web.WebView2.Wpf.WebView2? _wideTopLapRgbSeparateWebView;
+    private Task<CoreWebView2Environment>? _wideTopLapRgbEnvironmentTask;
+    private bool _wideTopLapRgbConsoleOpen;
+    private bool _wideTopLapRgbConsoleInitializing;
+    private bool _wideTopLapRgbCoreConfigured;
+    private bool _wideTopLapRgbSeparateCoreConfigured;
+    private bool _wideTopLapRgbSeparateInitializing;
+    private bool _wideTopLapRgbPageHooked;
+    private bool _wideTopLapRgbLayoutRetry;
+    private bool _wideTopLapRgbSeparateWindow;
+    private string? _wideTopLapRgbConsoleUrl;
+    private string? _wideTopLapRgbConsoleNavigatedUrl;
+    private string? _wideTopLapRgbSeparateNavigatedUrl;
+    private bool _wideKeyboardLightingTopLapRendered;
     private FrameworkElement? _keyboardCardEditableBody;
-    private Button? _keyboardConsoleButton;
     private bool _keyboardSourceSwitching;
     private string? _activeLightingTopic;
     private readonly Dictionary<string, Border> _lightingCardsByTopic = new();
@@ -143,6 +158,8 @@ public partial class MainWindow : Window
         _probe = probe;
         MROToolkit.Update.UpdateChecker.UpdateAvailabilityChanged += OnUpdateAvailabilityChanged;
         Closed += (_, _) => MROToolkit.Update.UpdateChecker.UpdateAvailabilityChanged -= OnUpdateAvailabilityChanged;
+        MROToolkit.Desktop.Services.TopLapRgbHostService.StateChanged += OnTopLapRgbHostStateChanged;
+        Closed += (_, _) => MROToolkit.Desktop.Services.TopLapRgbHostService.StateChanged -= OnTopLapRgbHostStateChanged;
         Loaded += (_, _) => SetUpdateBadge(MROToolkit.Update.UpdateChecker.HasAvailableUpdate);
         _dark = owner?.IsDark ?? (AppConfig.Get("ui_dark_theme", 1) != 0);
         SourceInitialized += (_, _) =>
@@ -175,7 +192,12 @@ public partial class MainWindow : Window
         ApplyPage("home");
         _sensorTimer.Tick += (_, _) => RefreshSensors();
         _perfTimer.Tick += (_, _) => PumpPerfCard();
-        IsVisibleChanged += (_, _) => UpdateSensorTimers();
+        IsVisibleChanged += (_, _) =>
+        {
+            UpdateSensorTimers();
+            if (IsVisible) RestoreWideTopLapRgbConsoleWhenShown();
+            else DisposeWideTopLapRgbEmbeddedWebView();
+        };
         _interactionTimer.Tick += (_, _) =>
         {
             _interactionTimer.Stop();
@@ -213,6 +235,7 @@ public partial class MainWindow : Window
             ReleasePageView("fan");
             ReleasePageView("custom");
             ReleasePageView("settings");
+            DisposeWideTopLapRgbConsole();
             ReleaseLightingEditors();
             if (_switchingToMini || _owner == null)
             {
@@ -696,8 +719,8 @@ public partial class MainWindow : Window
     private void NavToggle_Click(object sender, RoutedEventArgs e)
     {
         _navCollapsed = !_navCollapsed;
-        NavColumn.Width = new GridLength(_navCollapsed ? 58 : 196);
-        NavPanel.Padding = new Thickness(_navCollapsed ? 6 : 18);
+        NavColumn.Width = new GridLength(_navCollapsed ? 52 : 168);
+        NavPanel.Padding = new Thickness(_navCollapsed ? 6 : 14);
         NavTitle.Visibility = _navCollapsed ? Visibility.Collapsed : Visibility.Visible;
         NavCollapseButton.Content = _navCollapsed ? "»" : "«";
         FontFamily glyphFont = new("Segoe MDL2 Assets");
@@ -1102,6 +1125,7 @@ public partial class MainWindow : Window
         }
         _dark = dark;
         AppTheme.Apply(_dark);
+        ApplyWideTopLapRgbTheme(_dark);
         ApplyDarkTitleBar(_dark);
         ThemeButton.Content = _dark ? WpfStrings.ToggleLightTheme : WpfStrings.ToggleDarkTheme;
         ApplyWideBackgroundColors();
@@ -1143,6 +1167,8 @@ public partial class MainWindow : Window
 
     private void ApplyPage(string page)
     {
+        bool leavingLighting = string.Equals(_activePage, "lighting", StringComparison.Ordinal)
+            && !string.Equals(page, "lighting", StringComparison.Ordinal);
         _activePage = page;
         _pageLastAccess[page] = Environment.TickCount64;
         if (page == "home") EnsureHomeView();
@@ -1191,6 +1217,8 @@ public partial class MainWindow : Window
             _ => WpfStrings.PageStatusReady
         };
         if (page == "settings") _settingsWindow?.OnEmbeddedActivated();
+        if (leavingLighting) DisposeWideTopLapRgbEmbeddedWebView();
+        if (page == "lighting") RestoreWideTopLapRgbConsoleWhenShown();
     }
 
     private void EnsureWideSilentTurboButton(bool visible)
@@ -2496,15 +2524,25 @@ public partial class MainWindow : Window
 
     private void RefreshIccList()
     {
-        CalibrationIccCombo.IsEnabled = CalibrationIccCombo.Items.Count > 0;
-        CalibrationIccCombo.Items.Clear();
-        foreach (string name in IccHelper.ListCustomIccFiles().Where(file => !IccHelper.IsFactoryIcc(file)))
+        bool wasSyncing = _syncingCalibrationUi;
+        _syncingCalibrationUi = true;
+        try
         {
-            CalibrationIccCombo.Items.Add(name);
+            CalibrationIccCombo.Items.Clear();
+            foreach (string name in IccHelper.ListCustomIccFiles().Where(file => !IccHelper.IsFactoryIcc(file)))
+            {
+                CalibrationIccCombo.Items.Add(name);
+            }
+            string saved = AppConfig.GetString("calib_custom_icc") ?? "";
+            int selected = CalibrationIccCombo.Items.IndexOf(saved);
+            // 未配置或对应文件不存在时保持未选中，避免显示已选中但配置为空。
+            CalibrationIccCombo.SelectedIndex = selected;
+            CalibrationIccCombo.IsEnabled = CalibrationIccCombo.Items.Count > 0;
         }
-        string saved = AppConfig.GetString("calib_custom_icc") ?? "";
-        int selected = CalibrationIccCombo.Items.IndexOf(saved);
-        if (selected >= 0) CalibrationIccCombo.SelectedIndex = selected;
+        finally
+        {
+            _syncingCalibrationUi = wasSyncing;
+        }
     }
 
     private async void ScreenCalibrationToggle_Click(object sender, RoutedEventArgs e)
@@ -3717,18 +3755,13 @@ public partial class MainWindow : Window
 
     private void ReleaseLightingEditors()
     {
-        foreach (DispatcherTimer timer in _lightCardApplyTimers)
-        {
-            timer.Stop();
-        }
-        _lightCardApplyTimers.Clear();
         foreach (LightEditorWindow oldEditor in _inlineLightEditors)
         {
             oldEditor.Close();
         }
         _inlineLightEditors.Clear();
-        _inlineLightEditorWindow?.Close();
-        _inlineLightEditorWindow = null;
+        _inlineHidKeyboardEditor?.Close();
+        _inlineHidKeyboardEditor = null;
     }
 
     private TextBlock? _ip3BacklightStatus;
@@ -3748,15 +3781,17 @@ public partial class MainWindow : Window
         {
             return;
         }
+        _wideKeyboardLightingTopLapRendered =
+            MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected;
         // 重建前先清空（OnBackendReady 会再次调用本方法；原来不清空导致灯光卡整组重复 ）
         // 先把旧卡的合并计时器停掉再拆 UI，避免旧卡 pending 的 slider 值在重建后补发
         ReleaseLightingEditors();
+        DetachWideTopLapRgbConsoleHost();
         LightingCardsGrid.Children.Clear();
         _lightingCardsByTopic.Clear();
         _lightingTypeButtons.Clear();
         if (LightingTypePanel != null) LightingTypePanel.Children.Clear();
         _keyboardCardEditableBody = null;
-        _keyboardConsoleButton = null;
         BuildLightingGlobalControls();
         var hw = WpfBackend.HwOrProgram;
         _ip3BacklightStatus = null;
@@ -3822,6 +3857,8 @@ public partial class MainWindow : Window
         }
         bool legacyKeyboard = hasKeyboard;
         hasKeyboard = _owner?.ResolveLightChannelForMini("Keyboard/Ctrl", legacyKeyboard) ?? legacyKeyboard;
+        if (WpfBackend.KeyboardKindOverride != "auto" && WpfBackend.IsTongfangFamily)
+            hasKeyboard = true;
         if (hw?.IsIp3Mold == true) hasKeyboard = hw.Ip3BacklightAvailable;
         bool hasLightbar = (hw?.SupportsLightbar ?? false)
             || MROToolkit.Desktop.Services.WpfBackend.LocalLightbarSupported;
@@ -3854,6 +3891,12 @@ public partial class MainWindow : Window
                 bool isKeyboard = string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal);
                 availableChannels.Add((topic, title, effects, isKeyboard && hidKeyboard, isKeyboard && whiteKeyboard));
             }
+            else if (topic == LightingTopics.Keyboard && WpfBackend.IsTongfangFamily
+                && KeyboardChannelPolicy.SupportsTopLapRgbKeyboard(WpfBackend.HwOrProgram))
+            {
+                // 支持 TopLapRGB 的键盘在原生能力暂不可用时保留来源入口，接管能力由点击后的 HID 握手确认。
+                availableChannels.Add((topic, title, Array.Empty<(string, string)>(), false, false));
+            }
         }
         if (availableChannels.Count == 0)
         {
@@ -3863,7 +3906,9 @@ public partial class MainWindow : Window
         }
         if (_activeLightingTopic == null || !availableChannels.Any(item => string.Equals(item.Topic, _activeLightingTopic, StringComparison.Ordinal)))
         {
-            _activeLightingTopic = availableChannels[0].Topic;
+            // 优先落到有内容的通道，避免默认停在空白键盘卡。
+            _activeLightingTopic = availableChannels.FirstOrDefault(item => item.Effects.Length > 0).Topic
+                ?? availableChannels[0].Topic;
         }
         if (LightingTypePanel != null)
         {
@@ -3886,12 +3931,22 @@ public partial class MainWindow : Window
         }
         foreach (var channel in availableChannels)
         {
-            Border card = BuildLightCard(
-                channel.Topic,
-                channel.Title,
-                channel.Effects,
-                hidKeyboard: channel.HidKeyboard,
-                whiteKeyboard: channel.WhiteKeyboard);
+            bool wideConsoleKeyboard = channel.HidKeyboard
+                && MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected
+                && _wideTopLapRgbConsoleOpen
+                && !_wideTopLapRgbSeparateWindow
+                && string.Equals(channel.Topic, LightingTopics.Keyboard, StringComparison.Ordinal);
+            Border card = channel.HidKeyboard
+                ? wideConsoleKeyboard
+                    ? BuildKeyboardCard(new StackPanel())
+                    : BuildInlineHidKeyboardCard()
+                : channel.Effects.Length == 0
+                ? BuildKeyboardCard(new StackPanel())
+                : BuildInlineEditorCard(
+                    channel.Topic,
+                    channel.Title,
+                    channel.Effects,
+                    channel.WhiteKeyboard);
             card.Style = null;
             card.Background = Brushes.Transparent;
             card.BorderThickness = new Thickness(0);
@@ -3917,9 +3972,18 @@ public partial class MainWindow : Window
             return;
         }
         _activeLightingTopic = topic;
-        if (_inlineLightEditorWindow != null)
+        bool keyboard = string.Equals(topic, LightingTopics.Keyboard, StringComparison.Ordinal);
+        if (!keyboard)
+        {
+            DisposeWideTopLapRgbEmbeddedWebView();
+        }
+        else if (_wideTopLapRgbConsoleHost == null
+            && MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected
+            && _wideTopLapRgbConsoleOpen
+            && !_wideTopLapRgbSeparateWindow)
         {
             RebuildLightingCards();
+            RefreshLightingTypeSelection();
             return;
         }
         foreach ((string key, Border card) in _lightingCardsByTopic)
@@ -3950,7 +4014,7 @@ public partial class MainWindow : Window
             _lightingView.Ip3BacklightAlwaysSwitch.IsChecked = alwaysOn == true;
         if (_owner.UsesIp3Lighting) return;
 
-        ComboBox combo = new() { Style = (Style)FindResource("RoundCombo"), Width = 180, Height = 34,
+        ComboBox combo = new() { Style = (Style)FindResource("RoundCombo"), Width = 100, Height = 30,
             HorizontalAlignment = HorizontalAlignment.Left };
         int current = _owner.WideLightIdleSeconds();
         foreach ((string label, int seconds) in _owner.WideLightIdleOptions())
@@ -3988,6 +4052,19 @@ public partial class MainWindow : Window
     private void LightingOffBatteryToggle_Click(object sender, RoutedEventArgs e)
     {
         _owner?.WideSetLightOffOnBattery(LightingOffBatteryToggle.IsChecked == true);
+    }
+
+    private Border BuildInlineHidKeyboardCard()
+    {
+        var view = PerKeyRgbView.Attach();
+        if (view == null) return BuildKeyboardCard(new StackPanel());
+        HidKeyboardWindow editor = new(view);
+        editor.ObservePowerFrom(_owner);
+        editor.PrepareWideInline();
+        UIElement? content = editor.Content as UIElement;
+        editor.Content = null;
+        _inlineHidKeyboardEditor = editor;
+        return BuildKeyboardCard(content ?? new StackPanel());
     }
 
     private Border BuildInlineEditorCard(string topic, string title, (string Effect, string Name)[] effects, bool whiteBacklightOnly)
@@ -4032,7 +4109,7 @@ public partial class MainWindow : Window
             Grid.SetRow(editorContent, 1);
             layout.Children.Add(editorContent);
         }
-        if (string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal))
+        if (string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal) && WpfBackend.KeyboardKindOverride != "four")
         {
             TextBlock hint = new()
             {
@@ -4051,528 +4128,49 @@ public partial class MainWindow : Window
         return new Border { Style = (Style)FindResource("Card"), Margin = new Thickness(0, 0, 0, 10), Child = layout };
     }
 
-    private Border BuildLightCard(string topic, string title, (string Effect, string Name)[] effects, bool hidKeyboard = false, bool whiteKeyboard = false)
-    {
-        // 非 HID 通道直接内联完整编辑器（原二级菜单已验证可下发），不再由宽屏自绘一套控件。
-        if (!hidKeyboard)
-        {
-            return BuildInlineEditorCard(topic, title, effects, whiteKeyboard);
-        }
-        LightChannelSettings settings = MROToolkit.Desktop.Services.WpfBackend.LoadLightChannelSettings(topic, effects[0].Effect);
-        bool keyboardChannel = string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal);
-        bool gradeLightChannel = IsGradeLightChannel(topic);
-        //  （当前设备）：HID 单键键盘亮度是连续的 0..100 ⇒ 主界面卡也按百分比给；
-        //   EC / 白色背光 / 宝龙达仍按各自档位（4 档 / 2 档 / 校准上限）。
-        bool hidContinuous = keyboardChannel && MROToolkit.Desktop.Services.WpfBackend.IsHidKeyboardNow();
-        int maxLight = whiteKeyboard ? 2 : (hidContinuous ? 100 : (keyboardChannel || gradeLightChannel ? 4 : 100));
-        int light = whiteKeyboard
-            ? (settings.Light >= 3 ? 2 : Math.Clamp(settings.Light, 1, 2))
-            : hidContinuous
-                ? settings.RestoreBrightnessPercent
-                : gradeLightChannel || keyboardChannel
-                    ? Math.Clamp(settings.Light, 0, 4)
-                    : Math.Clamp(settings.Light * 25, 0, 100);
-        int colorArgb = settings.ColorArgb;
-        int breathingIndex = Math.Clamp(settings.BreathingIndex, 1, 4);
-        bool singleZoneKeyboard = topic == "Keyboard/Ctrl"
-            && MROToolkit.Desktop.Services.WpfBackend.Hw is { } keyboardHw
-            && MROToolkit.Desktop.Services.LightingFacts.IsSingleZoneRgb(keyboardHw.Capabilities.KeyboardType);
-        Slider? sliderRef = null;
-        Slider? speedRef = null;
-        bool powerOn = settings.PowerOn;
-        string selectedEffect = Array.Exists(effects, item => item.Effect == settings.Effect) ? settings.Effect : effects[0].Effect;
-        if (hidKeyboard && WpfBackend.rgb is { } hidState)
-        {
-            // HID 键盘卡初始状态以 HID 键盘配置为准（与迷你窗 FillKeyboardEffects 同判据）
-            string hidEffect = "hid:" + hidState.KbHidMode;
-            if (Array.Exists(effects, item => item.Effect == hidEffect))
-            {
-                selectedEffect = hidEffect;
-            }
-            powerOn = hidState.KbPowerOn;
-            // HID 真实亮度优先（设备连着时比存档新）；连续机型直接取百分比，其它仍按档位回读。
-            int liveHidBrightness = MROToolkit.Desktop.Services.WpfBackend.CurrentHidBrightness();
-            light = hidContinuous
-                ? Math.Clamp(liveHidBrightness >= 0 ? liveHidBrightness : light, 0, 100)
-                : Math.Clamp(MROToolkit.Desktop.Services.WpfBackend.MapHidBrightnessToLevel(hidState.Brightness), 0, maxLight);
-        }
-        ToggleButton? powerRef = null;
-        Action<string>? updateEffectUi = null;
-        bool lightUiSyncing = false;
-        StackPanel colorSection = new();
-        InlineColorPicker colorPicker = new();
-        StackPanel mixSection = new();
-        WrapPanel mixPanel = new();
-        StackPanel breathSection = new();
-        WrapPanel breathPanel = new();
-        List<Button> breathButtons = new();
-        List<Button> mixButtons = new();
-        StackPanel manualSection = new();
-        WrapPanel manualPanel = new();
-        List<Button> manualButtons = new();
-        int[] manualIndexes = (settings.ManualIndexes ?? LightChannelSettings.DefaultManualIndexes).ToArray();
-        int[] mixColors = (MROToolkit.Desktop.Services.WpfBackend.LoadLightChannelSettings(topic, "ColorMarquee").MixColors ?? LightChannelSettings.DefaultMixColors).ToArray();
-        void RefreshMixButtons()
-        {
-            for (int i = 0; i < mixColors.Length && i < mixButtons.Count; i++)
-            {
-                System.Drawing.Color c = System.Drawing.Color.FromArgb(mixColors[i]);
-                mixButtons[i].Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(c.A, c.R, c.G, c.B));
-                mixButtons[i].ToolTip = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-            }
-        }
-        void SaveMixColors()
-        {
-            try
-            {
-                LightChannelSettings current = MROToolkit.Desktop.Services.WpfBackend.LoadLightChannelSettings(topic, selectedEffect) with { MixColors = (int[])mixColors.Clone() };
-                MROToolkit.Desktop.Services.WpfBackend.SaveLightChannelSettings(topic, current);
-                LightChannelSettings marquee = MROToolkit.Desktop.Services.WpfBackend.LoadLightChannelSettings(topic, "ColorMarquee") with { MixColors = (int[])mixColors.Clone() };
-                MROToolkit.Desktop.Services.WpfBackend.SaveLightChannelSettings(topic, marquee);
-            }
-            catch
-            {
-            }
-        }
-        DispatcherTimer lightApplyTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
-        lightApplyTimer.Tick += (_, _) =>
-        {
-            lightApplyTimer.Stop();
-            _ = ApplyLightCardAsync(topic, selectedEffect, sliderRef!, speedRef!, colorArgb, mixColors, breathingIndex, manualIndexes, powerRef?.IsChecked == true, channelPowerOsd: true);
-        };
-        _lightCardApplyTimers.Add(lightApplyTimer);
-        // 速度改动单独一路 500ms 防抖：拖动时一次都不下发，停下后只下发最后一次。
-        DispatcherTimer speedApplyTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-        speedApplyTimer.Tick += (_, _) =>
-        {
-            speedApplyTimer.Stop();
-            _ = ApplyLightCardAsync(topic, selectedEffect, sliderRef!, speedRef!, colorArgb, mixColors, breathingIndex, manualIndexes, powerRef?.IsChecked == true, channelPowerOsd: true);
-        };
-        _lightCardApplyTimers.Add(speedApplyTimer);
-        colorPicker.ColorChanged += (argb, _) =>
-        {
-            colorArgb = argb;
-            lightApplyTimer.Stop();
-            lightApplyTimer.Start();
-        };
-
-        Grid layout = new();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        StackPanel left = new();
-        CheckBox power = new()
-        {
-            Style = (Style)FindResource("HeaderSwitch"),
-            IsChecked = powerOn,
-            Margin = new Thickness(10, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        StackPanel header = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        header.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("CardTitle"), VerticalAlignment = VerticalAlignment.Center });
-        header.Children.Add(power);
-        if (hidKeyboard)
-        {
-            Button hidEdit = new()
-            {
-                Content = WpfStrings.L("HID 编辑", "HID editor"),
-                Style = (Style)FindResource("GhostButton"),
-                Padding = new Thickness(8, 4, 8, 4),
-                Margin = new Thickness(8, 0, 0, 0),
-                FontSize = 11,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            hidEdit.Click += (_, _) => OpenWideHidKeyboardEditor(title);
-            header.Children.Add(hidEdit);
-        }
-        _owner?.BindLightPower(topic, power);
-        powerRef = power;
-        left.Children.Add(header);
-        TextBlock hint = new()
-        {
-            Text = WpfStrings.AdjustHint,
-            Style = (Style)FindResource("MutedText"),
-            Margin = new Thickness(0, 4, 0, 10)
-        };
-        left.Children.Add(hint);
-        Grid effectRow = new() { Margin = new Thickness(0, 4, 0, 8) };
-        effectRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        effectRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        TextBlock effectLabel = new()
-        {
-            Text = WpfStrings.L("效果", "Effect"),
-            Style = (Style)FindResource("MutedText"),
-            Width = 42,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0)
-        };
-        effectRow.Children.Add(effectLabel);
-        ComboBox effectCombo = new() { Style = (Style)FindResource("RoundCombo"), MinWidth = 160 };
-        foreach ((string effect, string name) in effects)
-        {
-            effectCombo.Items.Add(new ComboBoxItem { Content = name, Tag = effect });
-            if (effect == selectedEffect)
-                effectCombo.SelectedIndex = effectCombo.Items.Count - 1;
-        }
-        Grid.SetColumn(effectCombo, 1);
-        effectRow.Children.Add(effectCombo);
-        effectCombo.SelectionChanged += (_, _) =>
-        {
-            if (effectCombo.SelectedItem is not ComboBoxItem { Tag: string effectId }) return;
-            selectedEffect = effectId;
-            updateEffectUi?.Invoke(effectId);
-            _ = ApplyLightCardAsync(topic, effectId, sliderRef!, speedRef!, colorArgb, mixColors,
-                breathingIndex, manualIndexes, power.IsChecked == true);
-        };
-        left.Children.Add(effectRow);
-        if (effects.Any(item => item.Name.EndsWith(" *", StringComparison.Ordinal)))
-            left.Children.Add(new TextBlock { Text = "带 * 号的是软件灯效", Style = (Style)FindResource("MutedText"), Margin = new Thickness(0, 0, 0, 6) });
-        Grid.SetColumn(left, 0);
-        layout.Children.Add(left);
-
-        StackPanel right = new() { VerticalAlignment = VerticalAlignment.Center };
-        colorPicker.SetColor(colorArgb, settings.UsePresetColor && settings.MonochromeIndex > 0 ? settings.MonochromeIndex : null);
-        colorSection.Children.Add(colorPicker);
-        for (int i = 0; i < 7; i++)
-        {
-            int index = i;
-            System.Drawing.Color c = System.Drawing.Color.FromArgb(mixColors[index]);
-            Button mixSwatch = new()
-            {
-                Width = 24,
-                Height = 24,
-                Margin = new Thickness(0, 0, 6, 6),
-                Padding = new Thickness(0),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(c.A, c.R, c.G, c.B)),
-                BorderBrush = (Brush)FindResource("CardBorderBrush"),
-                BorderThickness = new Thickness(1),
-                ToolTip = $"#{c.R:X2}{c.G:X2}{c.B:X2}"
-            };
-            mixSwatch.Click += (_, _) =>
-            {
-                ColorPickerWindow picker = new(System.Drawing.Color.FromArgb(mixColors[index])) { Owner = this };
-                if (picker.ShowDialog() == true && picker.Result is System.Drawing.Color picked)
-                {
-                    mixColors[index] = picked.ToArgb();
-                    RefreshMixButtons();
-                    SaveMixColors();
-                    _ = ApplyLightCardAsync(topic, selectedEffect, sliderRef!, speedRef!, colorArgb, mixColors, breathingIndex, manualIndexes, power.IsChecked == true);
-                }
-            };
-            mixButtons.Add(mixSwatch);
-            mixPanel.Children.Add(mixSwatch);
-        }
-        mixSection.Children.Add(new TextBlock { Text = WpfStrings.LightEditorWindow_Text_5, Style = (Style)FindResource("MutedText"), Margin = new Thickness(0, 0, 0, 4) });
-        mixSection.Children.Add(mixPanel);
-        for (int i = 0; i < 4; i++)
-        {
-            int index = i + 1;
-            System.Drawing.Color c = System.Drawing.Color.FromArgb(MROToolkit.Desktop.Services.WpfBackend.BreathingPaletteColor(i));
-            Button breathSwatch = new()
-            {
-                Width = 24,
-                Height = 24,
-                Margin = new Thickness(0, 0, 6, 6),
-                Padding = new Thickness(0),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(c.A, c.R, c.G, c.B)),
-                BorderBrush = (Brush)FindResource("CardBorderBrush"),
-                BorderThickness = new Thickness(index == breathingIndex ? 2 : 0)
-            };
-            breathSwatch.Click += (_, _) =>
-            {
-                breathingIndex = index;
-                for (int j = 0; j < breathButtons.Count; j++)
-                {
-                    breathButtons[j].BorderThickness = new Thickness(j + 1 == breathingIndex ? 2 : 0);
-                }
-                _ = ApplyLightCardAsync(topic, selectedEffect, sliderRef!, speedRef!, colorArgb, mixColors, breathingIndex, manualIndexes, power.IsChecked == true);
-            };
-            breathButtons.Add(breathSwatch);
-            breathPanel.Children.Add(breathSwatch);
-        }
-        breathSection.Children.Add(new TextBlock { Text = WpfStrings.LightBreathingColor, Style = (Style)FindResource("MutedText"), Margin = new Thickness(0, 0, 0, 4) });
-        breathSection.Children.Add(breathPanel);
-        void RefreshManualButtons()
-        {
-            for (int i = 0; i < manualButtons.Count && i < manualIndexes.Length; i++)
-            {
-                System.Drawing.Color c = System.Drawing.Color.FromArgb(
-                    LightChannelSettings.ManualPalette[Math.Clamp(manualIndexes[i], 1, 29) - 1]);
-                manualButtons[i].Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(c.A, c.R, c.G, c.B));
-                manualButtons[i].ToolTip = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-            }
-        }
-        for (int i = 0; i < 6; i++)
-        {
-            int index = i;
-            manualIndexes[index] = Math.Clamp(manualIndexes[index], 1, 29);
-            System.Drawing.Color c = System.Drawing.Color.FromArgb(
-                LightChannelSettings.ManualPalette[manualIndexes[index] - 1]);
-            Button manualSwatch = new()
-            {
-                Width = 24,
-                Height = 24,
-                Margin = new Thickness(0, 0, 6, 6),
-                Padding = new Thickness(0),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(c.A, c.R, c.G, c.B)),
-                BorderBrush = (Brush)FindResource("CardBorderBrush"),
-                BorderThickness = new Thickness(1),
-                ToolTip = $"#{c.R:X2}{c.G:X2}{c.B:X2}"
-            };
-            manualSwatch.Click += (_, _) =>
-            {
-                ColorPickerWindow picker = new(System.Drawing.Color.FromArgb(
-                    LightChannelSettings.ManualPalette[Math.Clamp(manualIndexes[index], 1, 29) - 1])) { Owner = this };
-                if (picker.ShowDialog() == true && picker.Result is System.Drawing.Color picked)
-                {
-                    manualIndexes[index] = NearestManualPaletteIndex(picked);
-                    RefreshManualButtons();
-                    _ = ApplyLightCardAsync(topic, selectedEffect, sliderRef!, speedRef!, colorArgb, mixColors, breathingIndex, manualIndexes, power.IsChecked == true);
-                }
-            };
-            manualButtons.Add(manualSwatch);
-            manualPanel.Children.Add(manualSwatch);
-        }
-        manualSection.Children.Add(new TextBlock { Text = WpfStrings.L("手动分区颜色", "Manual zone colors"), Style = (Style)FindResource("MutedText"), Margin = new Thickness(0, 0, 0, 4) });
-        manualSection.Children.Add(manualPanel);
-        right.Children.Add(colorSection);
-        right.Children.Add(mixSection);
-        right.Children.Add(breathSection);
-        right.Children.Add(manualSection);
-        Slider slider = new() { Style = (Style)FindResource("RoundSlider"), Minimum = whiteKeyboard ? 1 : 0, Maximum = maxLight, Value = light };
-        sliderRef = slider;
-        TextBlock value = new()
-        {
-            Text = hidContinuous ? light + "%" : light + "/" + maxLight,
-            Style = (Style)FindResource("MutedText"),
-            Width = 48,
-            TextAlignment = TextAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        Grid brightness = new() { Margin = new Thickness(0, 2, 0, 8) };
-        brightness.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        brightness.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        brightness.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        TextBlock brightnessLabel = new() { Text = WpfStrings.Brightness, Style = (Style)FindResource("MutedText"), MinWidth = 42, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
-        if (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase)) { brightnessLabel.Width = 42; }
-        brightness.Children.Add(brightnessLabel);
-        Grid.SetColumn(slider, 1);
-        brightness.Children.Add(slider);
-        Grid.SetColumn(value, 2);
-        brightness.Children.Add(value);
-        Slider speed = new()
-        {
-            Style = (Style)FindResource("RoundSlider"),
-            Minimum = 0,
-            Maximum = 4,
-            Value = Math.Clamp(settings.Speed, 0, 4)
-        };
-        speedRef = speed;
-        Grid speedRow = new() { Margin = new Thickness(0, 0, 0, 0) };
-        speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        TextBlock speedLabel = new() { Text = WpfStrings.Speed, Style = (Style)FindResource("MutedText"), MinWidth = 42, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
-        if (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase)) { speedLabel.Width = 42; }
-        TextBlock speedText = new()
-        {
-            Text = (int)speed.Value + "/4",
-            Style = (Style)FindResource("MutedText"),
-            Width = 44,
-            TextAlignment = TextAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        speedRow.Children.Add(speedLabel);
-        Grid.SetColumn(speed, 1);
-        speedRow.Children.Add(speed);
-        Grid.SetColumn(speedText, 2);
-        speedRow.Children.Add(speedText);
-        left.Children.Add(speedRow);
-        left.Children.Add(brightness);
-        // 速度滑块：拖动过程中只改数字（ 不重启灯效：轮播每次重启都从第一个颜色开始），松手后再下发。
-        bool speedDragging = false;
-        speed.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,
-            new System.Windows.Controls.Primitives.DragStartedEventHandler((_, _) =>
-            {
-                speedDragging = true;
-                speedApplyTimer.Stop();
-            }));
-        speed.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
-            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) =>
-            {
-                speedDragging = false;
-                speedApplyTimer.Stop();
-                speedApplyTimer.Start();
-            }));
-        speed.ValueChanged += (_, _) =>
-        {
-            speedText.Text = (int)Math.Round(speed.Value) + "/" + (int)speed.Maximum;
-            if (lightUiSyncing || speedDragging) return;
-            speedApplyTimer.Stop();
-            speedApplyTimer.Start();
-        };
-        Grid.SetColumn(right, 2);
-        layout.Children.Add(right);
-        power.Click += async (_, _) =>
-        {
-            lightApplyTimer.Stop();
-            speedApplyTimer.Stop();
-            power.IsEnabled = false;
-            try
-            {
-                await ApplyLightCardAsync(topic, selectedEffect, sliderRef!, speedRef!, colorArgb, mixColors,
-                    breathingIndex, manualIndexes, power.IsChecked == true, powerClick: true);
-            }
-            finally
-            {
-                if (_owner?.DisplayedLightPower(topic) is bool displayed)
-                {
-                    power.SetCurrentValue(ToggleButton.IsCheckedProperty, displayed);
-                }
-                power.IsEnabled = true;
-            }
-        };
-        slider.ValueChanged += (_, _) =>
-        {
-            int currentLight = (int)Math.Round(slider.Value);
-            value.Text = hidContinuous ? currentLight + "%" : currentLight + "/" + maxLight;
-            if (lightUiSyncing) return;
-            lightApplyTimer.Stop();
-            lightApplyTimer.Start();
-        };
-        updateEffectUi = effect =>
-        {
-            lightUiSyncing = true;
-            try
-            {
-                bool hidEffect = effect.StartsWith("hid:", StringComparison.Ordinal);
-                int hidColorMode = -1;
-                bool hidColorEffect = hidEffect
-                    && int.TryParse(effect.AsSpan(4), out hidColorMode) && HidStreamerEffects.HasColor(hidColorMode);
-                bool manual = keyboardChannel && !hidEffect && string.Equals(effect, "Manual", StringComparison.Ordinal);
-                bool breathPalette = keyboardChannel && !hidEffect && singleZoneKeyboard && string.Equals(effect, "Breathing", StringComparison.Ordinal);
-                bool singleColor;
-                bool mixColor;
-                if (hidEffect)
-                {
-                    singleColor = hidColorEffect;
-                    mixColor = false;
-                }
-                else if (LightingCatalog.IsLightbarColorBreathing(topic, effect))
-                {
-                    singleColor = false;
-                    mixColor = true;
-                }
-                else if (gradeLightChannel)
-                {
-                    int colorMode = LightingCatalog.LightEffectColorMode(effect);
-                    singleColor = colorMode == 1;
-                    mixColor = colorMode == 7;
-                }
-                else if (keyboardChannel)
-                {
-                    singleColor = !manual && !breathPalette
-                        && !string.Equals(effect, "Rainbow", StringComparison.Ordinal)
-                        && MROToolkit.Desktop.Services.LightingFacts.IsSingleColorEffect(effect);
-                    mixColor = false;
-                }
-                else
-                {
-                    // 老 LightForm：非 Gen40 灯条/Logo/铰链/同步没有七色混色；
-                    // 单色系灯效（含呼吸/波浪/冲击等）走一个单色选择器。
-                    singleColor = !breathPalette && MROToolkit.Desktop.Services.LightingFacts.IsSingleColorEffect(effect);
-                    mixColor = false;
-                }
-                bool speedApplicable = EffectSupportsSpeed(topic, effect, hidEffect);
-                (int speedMin, int speedMax, string speedLabelText) = EffectSpeedInfo(topic, effect);
-                colorSection.Visibility = singleColor ? Visibility.Visible : Visibility.Collapsed;
-                mixSection.Visibility = mixColor ? Visibility.Visible : Visibility.Collapsed;
-                breathSection.Visibility = breathPalette ? Visibility.Visible : Visibility.Collapsed;
-                manualSection.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
-                speedRow.Visibility = speedApplicable ? Visibility.Visible : Visibility.Collapsed;
-                speedLabel.Text = speedLabelText;
-                LightChannelSettings effectSettings = MROToolkit.Desktop.Services.WpfBackend.LoadLightChannelSettings(topic, effect);
-                if (breathPalette)
-                {
-                    breathingIndex = Math.Clamp(effectSettings.BreathingIndex, 1, 4);
-                    for (int j = 0; j < breathButtons.Count; j++)
-                    {
-                        breathButtons[j].BorderThickness = new Thickness(j + 1 == breathingIndex ? 2 : 0);
-                    }
-                }
-                if (manual)
-                {
-                    manualIndexes = (effectSettings.ManualIndexes ?? LightChannelSettings.DefaultManualIndexes).ToArray();
-                    for (int j = 0; j < manualIndexes.Length; j++)
-                    {
-                        manualIndexes[j] = Math.Clamp(manualIndexes[j], 1, 29);
-                    }
-                    RefreshManualButtons();
-                }
-                if (mixColor && effectSettings.MixColors is { Length: 7 } savedMix)
-                {
-                    mixColors = (int[])savedMix.Clone();
-                    RefreshMixButtons();
-                }
-                int effectLight = gradeLightChannel || keyboardChannel
-                    ? effectSettings.Light
-                    : Math.Clamp(effectSettings.Light * 25, 0, 100);
-                if (hidContinuous) effectLight = WpfBackend.rgb?.Brightness ?? light;
-                slider.Value = Math.Clamp(effectLight, 0, maxLight);
-                speed.Minimum = speedMin;
-                speed.Maximum = speedMax;
-                int selectedSpeed = hidEffect && HidStreamerEffects.IsFirmware(hidColorMode)
-                    ? WpfBackend.rgb?.FirmwareSpeed ?? 5 : effectSettings.Speed;
-                speed.Value = Math.Clamp(selectedSpeed, speedMin, speedMax);
-                colorArgb = effectSettings.EffectiveColorArgb();
-                colorPicker.SetColor(colorArgb,
-                    effectSettings.UsePresetColor && effectSettings.MonochromeIndex > 0 ? effectSettings.MonochromeIndex : null);
-                value.Text = (int)Math.Round(slider.Value) + "/" + maxLight;
-                speedText.Text = (int)Math.Round(speed.Value) + "/" + speedMax;
-            }
-            finally
-            {
-                lightUiSyncing = false;
-            }
-        };
-        updateEffectUi(selectedEffect);
-        if (whiteKeyboard)
-        {
-            // 白色背光键盘按能力只保留「电源 + 2 档亮度」，不显示不支持的 RGB 效果/颜色/速度
-            hint.Text = WpfStrings.LightWhiteKeyboardHint;
-            effectRow.Visibility = Visibility.Collapsed;
-            colorSection.Visibility = Visibility.Collapsed;
-            mixSection.Visibility = Visibility.Collapsed;
-            breathSection.Visibility = Visibility.Collapsed;
-            manualSection.Visibility = Visibility.Collapsed;
-            speedRow.Visibility = Visibility.Collapsed;
-        }
-        if (keyboardChannel) return BuildKeyboardCard(layout);
-        return new Border { Style = (Style)FindResource("Card"), Margin = new Thickness(0, 0, 0, 10), Child = layout };
-    }
-
     /// <summary>键盘灯效卡：顶部来源切换条始终可操作，TopLapRGB 接管时禁用并灰显 MRT 原生编辑区。</summary>
     private Border BuildKeyboardCard(UIElement editableBody)
     {
         bool topLapRgb = MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected;
         bool locked = topLapRgb || _keyboardSourceSwitching;
-        editableBody.IsEnabled = !locked;
-        editableBody.Opacity = locked ? 0.45 : 1.0;
-        if (editableBody is FrameworkElement element) _keyboardCardEditableBody = element;
+        bool showConsole = topLapRgb
+            && _wideTopLapRgbConsoleOpen
+            && string.Equals(_activeLightingTopic, LightingTopics.Keyboard, StringComparison.Ordinal);
         StackPanel content = new();
-        content.Children.Add(BuildKeyboardLightingSourcePanel());
-        if (topLapRgb)
+        if (topLapRgb || KeyboardChannelPolicy.SupportsTopLapRgbKeyboard(WpfBackend.HwOrProgram))
+            content.Children.Add(BuildKeyboardLightingSourcePanel());
+        if (topLapRgb && !showConsole)
         {
             content.Children.Add(new TextBlock
             {
-                Text = WpfStrings.KeyboardLightingNativeLockedHint,
+                Text = WpfStrings.KeyboardLightingWideLockedHint,
                 Style = (Style)FindResource("MutedText"),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 10)
             });
         }
-        content.Children.Add(editableBody);
+        if (showConsole)
+        {
+            _keyboardCardEditableBody = null;
+            content.Children.Add(BuildWideTopLapRgbConsoleHost());
+        }
+        else
+        {
+            editableBody.IsEnabled = !locked;
+            editableBody.Opacity = locked ? 0.45 : 1.0;
+            if (editableBody is FrameworkElement element) _keyboardCardEditableBody = element;
+            content.Children.Add(editableBody);
+        }
+        if (showConsole)
+        {
+            return new Border
+            {
+                Style = (Style)FindResource("Card"),
+                Padding = new Thickness(18, 18, 18, 0),
+                Margin = new Thickness(0),
+                Child = content
+            };
+        }
         return new Border { Style = (Style)FindResource("Card"), Margin = new Thickness(0, 0, 0, 10), Child = content };
     }
 
@@ -4593,18 +4191,17 @@ public partial class MainWindow : Window
         });
         if (topLapRgb)
         {
-            Button console = new()
+            Button separate = new()
             {
-                Content = WpfStrings.KeyboardLightingOpenConsole,
+                Content = WpfStrings.L("独立窗口", "Separate window"),
                 Style = (Style)FindResource("GhostButton"),
                 Padding = new Thickness(8, 4, 8, 4),
                 Margin = new Thickness(10, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 IsEnabled = !_keyboardSourceSwitching
             };
-            console.Click += (_, _) => MROToolkit.Desktop.Services.TopLapRgbHostService.TryOpenConsoleFromLightingEntry(this);
-            _keyboardConsoleButton = console;
-            panel.Children.Add(console);
+            separate.Click += (_, _) => OpenWideTopLapRgbSeparateWindow();
+            panel.Children.Add(separate);
         }
         Button toggle = new()
         {
@@ -4632,7 +4229,6 @@ public partial class MainWindow : Window
             button.Content = WpfStrings.KeyboardLightingSwitching;
             button.IsEnabled = false;
         }
-        if (_keyboardConsoleButton != null) _keyboardConsoleButton.IsEnabled = false;
         if (_keyboardCardEditableBody != null)
         {
             _keyboardCardEditableBody.IsEnabled = false;
@@ -4654,6 +4250,19 @@ public partial class MainWindow : Window
         {
             _keyboardSourceSwitching = false;
         }
+        if (!toTopLapRgb && ok)
+        {
+            _wideTopLapRgbConsoleOpen = false;
+            _wideTopLapRgbSeparateWindow = false;
+            _wideTopLapRgbConsoleUrl = null;
+            DisposeWideTopLapRgbConsole();
+        }
+        else if (toTopLapRgb && ok)
+        {
+            _wideTopLapRgbSeparateWindow = false;
+            _wideTopLapRgbConsoleUrl = MROToolkit.Desktop.Services.TopLapRgbHostService.ConsoleUrl;
+            _wideTopLapRgbConsoleOpen = !string.IsNullOrEmpty(_wideTopLapRgbConsoleUrl);
+        }
         if (!IsLoaded) return;
         RebuildLightingCards();
         _owner?.RefreshKeyboardLightingSourceUi();
@@ -4666,6 +4275,560 @@ public partial class MainWindow : Window
                 message += " " + MROToolkit.Desktop.Services.TopLapRgbHostService.StatusMessage;
             MessageBox.Show(this, message, "MROToolkit", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private void OpenWideTopLapRgbConsole()
+    {
+        if (!MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected) return;
+        string? url = MROToolkit.Desktop.Services.TopLapRgbHostService.Initialized
+            ? MROToolkit.Desktop.Services.TopLapRgbHostService.ConsoleUrl
+            : null;
+        if (string.IsNullOrEmpty(url))
+        {
+            MROToolkit.Desktop.Services.TopLapRgbHostService.TryOpenConsoleFromLightingEntry(this);
+            return;
+        }
+        _wideTopLapRgbConsoleUrl = url;
+        _wideTopLapRgbConsoleOpen = true;
+        _wideTopLapRgbSeparateWindow = false;
+        _activeLightingTopic = LightingTopics.Keyboard;
+        if (_lightingView != null)
+        {
+            _lightingView.LightingPage.ScrollToTop();
+            _lightingView.LightingPage.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        }
+        RebuildLightingCards();
+    }
+
+    private void OpenWideTopLapRgbSeparateWindow()
+    {
+        if (!MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected) return;
+        if (_wideTopLapRgbSeparateWindowHost != null)
+        {
+            if (_wideTopLapRgbSeparateWindowHost.WindowState == WindowState.Minimized)
+                _wideTopLapRgbSeparateWindowHost.WindowState = WindowState.Normal;
+            _wideTopLapRgbSeparateWindowHost.Activate();
+            return;
+        }
+
+        string? url = MROToolkit.Desktop.Services.TopLapRgbHostService.ConsoleUrl;
+        if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
+        {
+            MROToolkit.Desktop.Services.TopLapRgbHostService.TryOpenConsoleFromLightingEntry(this);
+            return;
+        }
+
+        var view = new Microsoft.Web.WebView2.Wpf.WebView2
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            MinHeight = 0
+        };
+        Window window = new()
+        {
+            Title = "TopLapRGB",
+            Width = 1360,
+            Height = 900,
+            MinWidth = 900,
+            MinHeight = 600,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = view
+        };
+        window.SetResourceReference(Control.BackgroundProperty, "WindowBgBrush");
+        if (TryFindResource("AppIcon") is ImageSource icon) window.Icon = icon;
+        WindowWorkAreaPolicy.ClampOnLoaded(window, 900, 600);
+        view.Loaded += (_, _) => _ = EnsureWideTopLapRgbSeparateConsoleAsync(url);
+        window.Closed += (_, _) => OnWideTopLapRgbSeparateWindowClosed(window);
+
+        _wideTopLapRgbSeparateWindowHost = window;
+        _wideTopLapRgbSeparateWebView = view;
+        _wideTopLapRgbSeparateCoreConfigured = false;
+        _wideTopLapRgbSeparateInitializing = false;
+        _wideTopLapRgbSeparateNavigatedUrl = null;
+        _wideTopLapRgbSeparateWindow = true;
+        _wideTopLapRgbConsoleOpen = false;
+        _wideTopLapRgbConsoleUrl = url;
+        DisposeWideTopLapRgbEmbeddedWebView();
+        RebuildLightingCards();
+        try
+        {
+            window.Show();
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteError("[toplaprgb] 独立窗口启动失败：" + ex.GetType().Name + " " + ex.Message);
+            CloseWideTopLapRgbSeparateWindow();
+            DisposeWideTopLapRgbConsole();
+            if (IsLoaded) RebuildLightingCards();
+            MROToolkit.Desktop.Services.TopLapRgbHostService.OpenConsole(this);
+        }
+    }
+
+    private async Task EnsureWideTopLapRgbSeparateConsoleAsync(string url)
+    {
+        var view = _wideTopLapRgbSeparateWebView;
+        if (view == null || _wideTopLapRgbSeparateInitializing) return;
+        _wideTopLapRgbSeparateInitializing = true;
+        try
+        {
+            await EnsureTopLapRgbWebViewAsync(view, url, separate: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteError("[toplaprgb] 独立窗口初始化失败：" + ex.GetType().Name + " " + ex.Message);
+            if (!ReferenceEquals(view, _wideTopLapRgbSeparateWebView)) return;
+            CloseWideTopLapRgbSeparateWindow();
+            DisposeWideTopLapRgbConsole();
+            if (IsLoaded) RebuildLightingCards();
+            MROToolkit.Desktop.Services.TopLapRgbHostService.OpenConsole(this);
+        }
+        finally
+        {
+            if (ReferenceEquals(view, _wideTopLapRgbSeparateWebView))
+                _wideTopLapRgbSeparateInitializing = false;
+        }
+    }
+
+    private void OnWideTopLapRgbSeparateWindowClosed(Window window)
+    {
+        if (!ReferenceEquals(_wideTopLapRgbSeparateWindowHost, window)) return;
+        var view = _wideTopLapRgbSeparateWebView;
+        _wideTopLapRgbSeparateWindowHost = null;
+        _wideTopLapRgbSeparateWebView = null;
+        _wideTopLapRgbSeparateCoreConfigured = false;
+        _wideTopLapRgbSeparateInitializing = false;
+        _wideTopLapRgbSeparateNavigatedUrl = null;
+        if (view != null)
+        {
+            try { view.Dispose(); } catch { }
+        }
+        if (!IsLoaded) return;
+        RestoreWideTopLapRgbEmbeddedConsole();
+    }
+
+    private void RestoreWideTopLapRgbEmbeddedConsole()
+    {
+        _wideTopLapRgbSeparateWindow = false;
+        bool selected = MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected;
+        string? url = selected ? MROToolkit.Desktop.Services.TopLapRgbHostService.ConsoleUrl : null;
+        _wideTopLapRgbConsoleUrl = url;
+        _wideTopLapRgbConsoleOpen = !string.IsNullOrEmpty(url);
+        if (_lightingView != null
+            && IsVisible
+            && string.Equals(_activePage, "lighting", StringComparison.Ordinal)
+            && string.Equals(_activeLightingTopic, LightingTopics.Keyboard, StringComparison.Ordinal))
+        {
+            RebuildLightingCards();
+        }
+    }
+
+    private void RestoreWideTopLapRgbConsoleWhenShown()
+    {
+        if (!IsVisible
+            || _lightingView == null
+            || !string.Equals(_activePage, "lighting", StringComparison.Ordinal)
+            || !string.Equals(_activeLightingTopic, LightingTopics.Keyboard, StringComparison.Ordinal)
+            || !MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected
+            || !_wideTopLapRgbConsoleOpen
+            || _wideTopLapRgbSeparateWindow
+            || _wideTopLapRgbConsoleHost != null)
+        {
+            return;
+        }
+        RebuildLightingCards();
+    }
+
+    private void CloseWideTopLapRgbSeparateWindow()
+    {
+        Window? window = _wideTopLapRgbSeparateWindowHost;
+        var view = _wideTopLapRgbSeparateWebView;
+        _wideTopLapRgbSeparateWindowHost = null;
+        _wideTopLapRgbSeparateWebView = null;
+        _wideTopLapRgbSeparateCoreConfigured = false;
+        _wideTopLapRgbSeparateInitializing = false;
+        _wideTopLapRgbSeparateNavigatedUrl = null;
+        _wideTopLapRgbSeparateWindow = false;
+        if (window != null)
+        {
+            try { window.Close(); } catch { }
+        }
+        if (view != null)
+        {
+            try { view.Dispose(); } catch { }
+        }
+    }
+
+    private UIElement BuildWideTopLapRgbConsoleHost()
+    {
+        HookWideTopLapRgbPageLayout();
+        if (_lightingView != null)
+            _lightingView.LightingPage.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        if (_wideTopLapRgbConsoleHost == null)
+        {
+            var view = new Microsoft.Web.WebView2.Wpf.WebView2
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                MinHeight = 0,
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+            view.Loaded += (_, _) => _ = EnsureWideTopLapRgbConsoleAsync();
+            _wideTopLapRgbWebView = view;
+            _wideTopLapRgbConsoleHost = new Border { Child = view };
+            if (_lightingView != null && _lightingView.LightingPage.ViewportHeight > 1)
+                _wideTopLapRgbConsoleHost.Height = Math.Max(220, _lightingView.LightingPage.ViewportHeight - 300);
+        }
+        else
+        {
+            DetachWideTopLapRgbConsoleHost();
+        }
+        if (_wideTopLapRgbWebView?.IsLoaded == true)
+            _ = EnsureWideTopLapRgbConsoleAsync();
+        Dispatcher.BeginInvoke(new Action(UpdateWideTopLapRgbConsoleBounds), DispatcherPriority.Loaded);
+        return _wideTopLapRgbConsoleHost;
+    }
+
+    private void HookWideTopLapRgbPageLayout()
+    {
+        if (_wideTopLapRgbPageHooked || _lightingView == null) return;
+        _wideTopLapRgbPageHooked = true;
+        _lightingView.LightingPage.SizeChanged += (_, _) => UpdateWideTopLapRgbConsoleBounds();
+        _lightingView.LightingPage.LayoutUpdated += (_, _) => UpdateWideTopLapRgbConsoleBounds();
+    }
+
+    private void UpdateWideTopLapRgbConsoleBounds()
+    {
+        if (_wideTopLapRgbConsoleHost == null || _wideTopLapRgbWebView == null || _lightingView == null) return;
+        var page = _lightingView.LightingPage;
+        if (page.ViewportHeight <= 1)
+        {
+            if (!_wideTopLapRgbLayoutRetry)
+            {
+                _wideTopLapRgbLayoutRetry = true;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _wideTopLapRgbLayoutRetry = false;
+                    UpdateWideTopLapRgbConsoleBounds();
+                }), DispatcherPriority.ContextIdle);
+            }
+            return;
+        }
+        try
+        {
+            double top = _wideTopLapRgbConsoleHost.TransformToAncestor(page).Transform(new Point(0, 0)).Y;
+            double available = page.ViewportHeight - top - 34;
+            double height = Math.Max(220, available);
+            if (double.IsNaN(_wideTopLapRgbConsoleHost.Height)
+                || Math.Abs(_wideTopLapRgbConsoleHost.Height - height) > 0.5)
+            {
+                _wideTopLapRgbConsoleHost.Height = height;
+                _wideTopLapRgbWebView.Height = double.NaN;
+                _wideTopLapRgbWebView.MinHeight = 0;
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task EnsureWideTopLapRgbConsoleAsync()
+    {
+        if (!_wideTopLapRgbConsoleOpen || _wideTopLapRgbConsoleInitializing) return;
+        var view = _wideTopLapRgbWebView;
+        string? url = _wideTopLapRgbConsoleUrl ?? MROToolkit.Desktop.Services.TopLapRgbHostService.ConsoleUrl;
+        if (view == null || string.IsNullOrEmpty(url)) return;
+        _wideTopLapRgbConsoleInitializing = true;
+        try
+        {
+            await EnsureTopLapRgbWebViewAsync(view, url, separate: false);
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteError("[toplaprgb] 内嵌控制台初始化失败：" + ex.GetType().Name + " " + ex.Message);
+            if (!ReferenceEquals(view, _wideTopLapRgbWebView)) return;
+            DisposeWideTopLapRgbConsole();
+            RebuildLightingCards();
+            MROToolkit.Desktop.Services.TopLapRgbHostService.OpenConsole(this);
+        }
+        finally
+        {
+            if (ReferenceEquals(view, _wideTopLapRgbWebView))
+                _wideTopLapRgbConsoleInitializing = false;
+        }
+    }
+
+    private async Task EnsureTopLapRgbWebViewAsync(
+        Microsoft.Web.WebView2.Wpf.WebView2 view,
+        string url,
+        bool separate)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)) return;
+        if (view.CoreWebView2 == null)
+        {
+            CoreWebView2Environment environment = await GetWideTopLapRgbEnvironmentAsync();
+            await view.EnsureCoreWebView2Async(environment);
+        }
+        CoreWebView2? core = view.CoreWebView2;
+        if (core == null) return;
+        await ConfigureTopLapRgbCoreAsync(view, core, separate);
+        string? navigated = separate ? _wideTopLapRgbSeparateNavigatedUrl : _wideTopLapRgbConsoleNavigatedUrl;
+        if (string.Equals(navigated, url, StringComparison.Ordinal)) return;
+        if (separate) _wideTopLapRgbSeparateNavigatedUrl = url;
+        else _wideTopLapRgbConsoleNavigatedUrl = url;
+        view.Source = uri;
+    }
+
+    private async Task<CoreWebView2Environment> GetWideTopLapRgbEnvironmentAsync()
+    {
+        if (_wideTopLapRgbEnvironmentTask != null) return await _wideTopLapRgbEnvironmentTask;
+        Task<CoreWebView2Environment> task = CreateWideTopLapRgbEnvironmentAsync();
+        _wideTopLapRgbEnvironmentTask = task;
+        try
+        {
+            return await task;
+        }
+        catch
+        {
+            if (ReferenceEquals(_wideTopLapRgbEnvironmentTask, task))
+                _wideTopLapRgbEnvironmentTask = null;
+            throw;
+        }
+    }
+
+    private static async Task<CoreWebView2Environment> CreateWideTopLapRgbEnvironmentAsync()
+    {
+        string userDataFolder = System.IO.Path.Combine(SettingsBackup.RoamingDirectory, "TopLapRgbWebView2");
+        System.IO.Directory.CreateDirectory(userDataFolder);
+        return await CoreWebView2Environment.CreateAsync(null, userDataFolder, null);
+    }
+
+    private async Task ConfigureTopLapRgbCoreAsync(
+        Microsoft.Web.WebView2.Wpf.WebView2 view,
+        CoreWebView2 core,
+        bool separate)
+    {
+        if (separate)
+        {
+            if (_wideTopLapRgbSeparateCoreConfigured) return;
+            _wideTopLapRgbSeparateCoreConfigured = true;
+        }
+        else
+        {
+            if (_wideTopLapRgbCoreConfigured) return;
+            _wideTopLapRgbCoreConfigured = true;
+        }
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        view.ZoomFactor = 1.0;
+        ApplyTopLapRgbTheme(view, AppTheme.IsDark);
+        core.NavigationCompleted += (_, _) => ApplyTopLapRgbTheme(view, AppTheme.IsDark);
+        core.NavigationStarting += (_, args) =>
+        {
+            if (IsLoopbackOrBlank(args.Uri)) return;
+            args.Cancel = true;
+            OpenExternalUrl(args.Uri);
+        };
+        core.NewWindowRequested += (_, args) =>
+        {
+            args.Handled = true;
+            if (IsLoopbackOrBlank(args.Uri))
+            {
+                view.CoreWebView2?.Navigate(args.Uri);
+                return;
+            }
+            OpenExternalUrl(args.Uri);
+        };
+        core.ProcessFailed += (_, args) =>
+            Logger.WriteError("[toplaprgb] " + (separate ? "独立窗口" : "内嵌控制台") + "进程异常：" + args.ProcessFailedKind);
+        try
+        {
+            await core.AddScriptToExecuteOnDocumentCreatedAsync($$"""
+            (function () {
+              function apply() {
+                if (document.getElementById('mrt-embed-style')) return;
+                var style = document.createElement('style');
+                style.id = 'mrt-embed-style';
+                style.textContent = `
+                  .console-inner { max-width: none !important; }
+                  .console-main { gap: 22px !important; }
+                  @media (min-width: 900px) {
+                    .console-inner { grid-template-columns: minmax(0, 1fr) 340px !important; gap: 18px !important; }
+                    .console-side.is-docked { position: sticky !important; top: 76px !important; }
+                  }
+                  :root[data-theme-preference="auto"][data-theme="dark"] { --bg: {{AppTheme.DarkWindowBackgroundHex}} !important; }
+                  :root[data-theme-preference="auto"][data-theme="light"] { --bg: {{AppTheme.LightWindowBackgroundHex}} !important; }
+                `;
+                (document.head || document.documentElement).appendChild(style);
+              }
+              if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);
+              else apply();
+            })();
+            """);
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteError("[toplaprgb] 注入控制台样式失败：" + ex.GetType().Name + " " + ex.Message);
+        }
+    }
+
+    private void ApplyWideTopLapRgbTheme(bool dark)
+    {
+        ApplyTopLapRgbTheme(_wideTopLapRgbWebView, dark);
+        ApplyTopLapRgbTheme(_wideTopLapRgbSeparateWebView, dark);
+    }
+
+    private static void ApplyTopLapRgbTheme(Microsoft.Web.WebView2.Wpf.WebView2? view, bool dark)
+    {
+        if (view == null) return;
+        string color = dark ? AppTheme.DarkWindowBackgroundHex : AppTheme.LightWindowBackgroundHex;
+        try
+        {
+            Color parsed = (Color)ColorConverter.ConvertFromString(color);
+            view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(parsed.A, parsed.R, parsed.G, parsed.B);
+        }
+        catch
+        {
+        }
+        CoreWebView2? core = view.CoreWebView2;
+        if (core == null) return;
+        try
+        {
+            core.Profile.PreferredColorScheme = dark
+                ? CoreWebView2PreferredColorScheme.Dark
+                : CoreWebView2PreferredColorScheme.Light;
+            string mode = dark ? "dark" : "light";
+            _ = core.ExecuteScriptAsync(
+                "(function(){try{var p=localStorage.getItem('tlr.theme')||'auto';"
+                + "if(p==='auto'){document.documentElement.dataset.themePreference='auto';"
+                + "document.documentElement.dataset.theme='" + mode + "';"
+                + "var m=document.querySelector('meta[name=\"theme-color\"]');"
+                + "if(m)m.setAttribute('content','" + color + "');}}catch(e){}})()");
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteError("[toplaprgb] 控制台主题同步失败：" + ex.GetType().Name + " " + ex.Message);
+        }
+    }
+
+    private void OnTopLapRgbHostStateChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(OnTopLapRgbHostStateChanged));
+            return;
+        }
+        if (!IsLoaded) return;
+        bool selected = MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected;
+        string? url = selected ? MROToolkit.Desktop.Services.TopLapRgbHostService.ConsoleUrl : null;
+        bool consoleActive = _wideTopLapRgbConsoleOpen || _wideTopLapRgbSeparateWindow || _wideTopLapRgbConsoleHost != null;
+        if (!selected || string.IsNullOrEmpty(url))
+        {
+            bool sourceChanged = _wideKeyboardLightingTopLapRendered != selected;
+            if (!consoleActive && _wideTopLapRgbConsoleUrl == null && !sourceChanged) return;
+            // 宿主停止或回退到原生：清掉可能残留的控制台并刷新宽屏灯光卡。
+            _wideTopLapRgbSeparateWindow = false;
+            _wideTopLapRgbConsoleOpen = false;
+            _wideTopLapRgbConsoleUrl = null;
+            DisposeWideTopLapRgbConsole();
+            if (_lightingView != null) RebuildLightingCards();
+            return;
+        }
+        if (consoleActive && !string.Equals(_wideTopLapRgbConsoleUrl, url, StringComparison.OrdinalIgnoreCase))
+        {
+            // 宿主重新初始化换了端口：把现有控制台重建到新地址。
+            if (_wideTopLapRgbSeparateWindow)
+            {
+                CloseWideTopLapRgbSeparateWindow();
+                RestoreWideTopLapRgbEmbeddedConsole();
+            }
+            else
+            {
+                _wideTopLapRgbConsoleUrl = url;
+                DisposeWideTopLapRgbEmbeddedWebView();
+                _wideTopLapRgbConsoleOpen = true;
+                if (_lightingView != null) RebuildLightingCards();
+            }
+            return;
+        }
+        if (consoleActive) return;
+        if (!AdoptWideTopLapRgbConsoleIfAvailable()) return;
+        _activeLightingTopic = LightingTopics.Keyboard;
+        RebuildLightingCards();
+    }
+
+    internal bool AdoptWideTopLapRgbConsoleIfAvailable()
+    {
+        if (!MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected
+            || !MROToolkit.Desktop.Services.TopLapRgbHostService.Initialized)
+            return false;
+        string? url = MROToolkit.Desktop.Services.TopLapRgbHostService.ConsoleUrl;
+        if (string.IsNullOrEmpty(url)) return false;
+        if (_wideTopLapRgbSeparateWindow || _wideTopLapRgbConsoleOpen) return false;
+        _wideTopLapRgbConsoleUrl = url;
+        _wideTopLapRgbConsoleOpen = true;
+        return true;
+    }
+
+    private static bool IsLoopbackOrBlank(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return true;
+        if (value.StartsWith("about:", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
+            && uri.Scheme == Uri.UriSchemeHttp
+            && (uri.IsLoopback || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void OpenExternalUrl(string url)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteError("[toplaprgb] 打开外部链接失败：" + ex.GetType().Name + " " + ex.Message);
+        }
+    }
+
+    private void DetachWideTopLapRgbConsoleHost()
+    {
+        if (_wideTopLapRgbConsoleHost?.Parent is Panel parent)
+            parent.Children.Remove(_wideTopLapRgbConsoleHost);
+        else if (_wideTopLapRgbConsoleHost?.Parent is Decorator decorator)
+            decorator.Child = null;
+        else if (_wideTopLapRgbConsoleHost?.Parent is ContentControl content)
+            content.Content = null;
+    }
+
+    private void DisposeWideTopLapRgbEmbeddedWebView()
+    {
+        DetachWideTopLapRgbConsoleHost();
+        if (_wideTopLapRgbWebView != null)
+        {
+            try { _wideTopLapRgbWebView.Dispose(); } catch { }
+            _wideTopLapRgbWebView = null;
+        }
+        _wideTopLapRgbConsoleHost = null;
+        _wideTopLapRgbCoreConfigured = false;
+        _wideTopLapRgbConsoleNavigatedUrl = null;
+        _wideTopLapRgbConsoleInitializing = false;
+        if (_lightingView != null)
+            _lightingView.LightingPage.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+    }
+
+    private void DisposeWideTopLapRgbConsole()
+    {
+        CloseWideTopLapRgbSeparateWindow();
+        DisposeWideTopLapRgbEmbeddedWebView();
+        _wideTopLapRgbConsoleOpen = false;
+        _wideTopLapRgbSeparateWindow = false;
+        _wideTopLapRgbConsoleUrl = null;
     }
 
     /// <summary>
@@ -4687,6 +4850,8 @@ public partial class MainWindow : Window
     {
         var hw = MROToolkit.Desktop.Services.WpfBackend.HwOrProgram;
         if (hw?.IsIp3Mold == true) return hw.Ip3BacklightAvailable;
+        if (WpfBackend.KeyboardKindOverride != "auto")
+            return WpfBackend.KeyboardKindOverride == "white";
         try
         {
             if (MROToolkit.Desktop.Services.WpfBackend.EcKeyboardActiveNow)
@@ -4770,100 +4935,6 @@ public partial class MainWindow : Window
             : Task.FromResult(false);
     }
 
-    /// <summary>：打开与迷你窗等价的完整灯光编辑器（颜色/亮度/速度/电源/七色/单分区四色全部保留）。</summary>
-    private void OpenWideLightEditor(string topic, string title, (string Effect, string Name)[] effects, bool whiteBacklightOnly = false)
-    {
-        try
-        {
-            Logger.WriteLine("[wide-light] 内联完整灯光编辑器：" + topic + " white=" + whiteBacklightOnly);
-            WpfBackend.Attach(_probe?.Hw, _probe?.Service);
-            var editor = new LightEditorWindow(topic, title, effects, whiteBacklightOnly, ApplyWideLightIntentAsync);
-            editor.ObservePowerFrom(_owner);
-            MountInlineLightEditor(editor);
-        }
-        catch (Exception ex)
-        {
-            Logger.WriteError("[wide-light] 打开完整灯光编辑器失败：" + ex);
-            StatusText.Text = string.Format(WpfStrings.StatusLightEditorOpenFailed, ex.Message);
-        }
-    }
-
-    /// <summary>打开与迷你窗共用的 HID 键盘编辑器。</summary>
-    private void OpenWideHidKeyboardEditor(string title)
-    {
-        if (MROToolkit.Desktop.Services.TopLapRgbHostService.TryOpenConsoleFromLightingEntry(this)) return;
-        if ((!IsWideBackendConnected && !MROToolkit.Desktop.Services.WpfBackend.EcKeyboardIsHidNow) || (_probe?.Hw ?? WpfBackend.Hw) is null)
-        {
-            StatusText.Text = WpfStrings.StatusHidEditorNeedsBackend;
-            return;
-        }
-        try
-        {
-            WpfBackend.Attach(_probe?.Hw, _probe?.Service);
-            var rgb = WpfBackend.rgb;
-            if (rgb == null)
-            {
-                rgb = MROToolkit.Desktop.Services.WpfBackend.CreatePerKeyRgb();
-                rgb.LoadConfig();
-                WpfBackend.rgb = rgb;
-            }
-            var perKeyView = MROToolkit.Desktop.Services.PerKeyRgbView.Attach();
-            if (perKeyView == null)
-            {
-                return;
-            }
-            var editor = new HidKeyboardWindow(perKeyView);
-            editor.ObservePowerFrom(_owner);
-            MountInlineLightEditor(editor);
-            Logger.WriteLineIfChanged("wide-light-hid-editor", $"[wide-light] HID 键盘编辑器已内联：{title}");
-        }
-        catch (Exception ex)
-        {
-            Logger.WriteError("[wide-light] 打开 HID 键盘编辑器失败：" + ex);
-            StatusText.Text = string.Format(WpfStrings.StatusHidEditorOpenFailed, ex.Message);
-        }
-    }
-
-    /// <summary>把二级编辑器内容直接挂到灯光页，而不是另开窗口。</summary>
-    private void MountInlineLightEditor(Window editor)
-    {
-        try
-        {
-            if (LightingCardsGrid == null || editor.Content is not UIElement content)
-            {
-                editor.Owner = this;
-                editor.ShowDialog();
-                return;
-            }
-            ReleaseLightingEditors();
-            _inlineLightEditorWindow = editor;
-            editor.Content = null;
-            StackPanel host = new();
-            Button back = new()
-            {
-                Content = WpfStrings.LightInlineBack,
-                Style = (Style)FindResource("GhostButton"),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 0, 0, 10)
-            };
-            back.Click += (_, _) => CloseInlineLightEditor();
-            host.Children.Add(back);
-            host.Children.Add(content);
-            LightingCardsGrid.Children.Clear();
-            LightingCardsGrid.Children.Add(host);
-        }
-        catch (Exception ex)
-        {
-            Logger.WriteError("[wide-light] 内联灯光编辑器失败：" + ex);
-            RebuildLightingCards();
-        }
-    }
-
-    private void CloseInlineLightEditor()
-    {
-        RebuildLightingCards();
-    }
-
     private void RebuildLightingCards()
     {
         // BuildLightingCards 内部会先清空，重复调用安全
@@ -4872,133 +4943,15 @@ public partial class MainWindow : Window
 
     internal void RefreshKeyboardLightingSourceUi()
     {
+        if (!MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected
+            && (_wideTopLapRgbConsoleOpen || _wideTopLapRgbSeparateWindow))
+        {
+            _wideTopLapRgbConsoleOpen = false;
+            _wideTopLapRgbSeparateWindow = false;
+            _wideTopLapRgbConsoleUrl = null;
+            DisposeWideTopLapRgbConsole();
+        }
         if (_lightingView != null) RebuildLightingCards();
-    }
-
-    private static bool IsGradeLightChannel(string topic)
-    {
-        var hw = MROToolkit.Desktop.Services.WpfBackend.HwOrProgram;
-        return (string.Equals(topic, "HidLightbar/Ctrl", StringComparison.Ordinal)
-                || string.Equals(topic, "HidLightbar_Logo/Ctrl", StringComparison.Ordinal))
-            && hw != null
-            && !MROToolkit.Desktop.Services.WpfBackend.MachineIsBaolongda
-            && MROToolkit.Desktop.Services.WpfBackend.DgpuGeneration == MROToolkit.Gpu.DgpuGenerationKind.Gen40;
-    }
-
-    private static bool EffectSupportsSpeed(string topic, string effect, bool hidKeyboard)
-    {
-        if (hidKeyboard || effect.StartsWith("hid:", StringComparison.Ordinal))
-        {
-            return effect.StartsWith("hid:", StringComparison.Ordinal) && int.TryParse(effect.AsSpan(4), out int mode)
-                && HidStreamerEffects.IsFirmware(mode) && HidStreamerEffects.HasSpeed(mode);
-        }
-        if (string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal))
-        {
-            return string.Equals(effect, "Manual", StringComparison.Ordinal);
-        }
-        return effect is not ("Single" or "Static" or "Off" or "TurnedOff");
-    }
-
-    private static (int Min, int Max, string Label) EffectSpeedInfo(string topic, string effect)
-    {
-        if (effect.StartsWith("hid:", StringComparison.Ordinal) && int.TryParse(effect.AsSpan(4), out int mode)
-            && HidStreamerEffects.IsFirmware(mode)) return (1, 10, WpfStrings.Speed);
-        if (string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal)
-            && string.Equals(effect, "Manual", StringComparison.Ordinal))
-        {
-            return (2, 10, WpfStrings.L("色彩间隔", "Color interval"));
-        }
-        return (0, 4, WpfStrings.Speed);
-    }
-
-    private static int NearestManualPaletteIndex(System.Drawing.Color color)
-    {
-        int best = 1;
-        int bestDistance = int.MaxValue;
-        for (int i = 0; i < LightChannelSettings.ManualPalette.Length; i++)
-        {
-            System.Drawing.Color candidate = System.Drawing.Color.FromArgb(LightChannelSettings.ManualPalette[i]);
-            int distance = (candidate.R - color.R) * (candidate.R - color.R)
-                + (candidate.G - color.G) * (candidate.G - color.G)
-                + (candidate.B - color.B) * (candidate.B - color.B);
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                best = i + 1;
-            }
-        }
-        return best;
-    }
-
-    private async Task ApplyLightCardAsync(string topic, string effect, Slider slider, Slider speed, int colorArgb, int[] mixColors, int breathingIndex, int[] manualIndexes, bool powerOn, bool channelPowerOsd = false, bool powerClick = false)
-    {
-        try
-        {
-            void PublishAppliedPower()
-            {
-                if (powerClick || (topic == LightingTopics.Logo
-                    && !WpfBackend.LoadLightChannelSettings(topic, effect).PowerExplicit))
-                {
-                    WpfBackend.SaveLightChannelPower(topic, powerOn, "灯光卡片开关");
-                    _owner?.ShowAppliedLightPower(topic, powerOn);
-                }
-            }
-
-            bool keyboardChannel = string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal);
-            bool gradeLightChannel = IsGradeLightChannel(topic);
-            bool hidContinuous = keyboardChannel && MROToolkit.Desktop.Services.WpfBackend.IsHidKeyboardNow();
-            int sliderLight = (int)Math.Round(slider.Value);
-            int light = hidContinuous || keyboardChannel || gradeLightChannel
-                ? sliderLight
-                : Math.Clamp(sliderLight * 4 / 100, 0, 4);
-            bool speedApplicable = EffectSupportsSpeed(topic, effect, effect.StartsWith("hid:", StringComparison.Ordinal));
-            int speedValue = speedApplicable ? (int)Math.Round(speed.Value) : 0;
-            if (topic == "Keyboard/Ctrl" && WideIsWhiteBacklightKeyboard())
-            {
-                if (_owner != null)
-                {
-                    bool whiteOk = await _owner.WideApplyWhiteBacklightAsync(light, powerOn);
-                    if (whiteOk)
-                    {
-                        PublishAppliedPower();
-                    }
-                    StatusText.Text = whiteOk ? WpfStrings.L("白色背光已下发", "White backlight sent") : WpfStrings.L("白色背光下发失败", "Failed to send white backlight");
-                }
-                return;
-            }
-            LightChannelSettings current = MROToolkit.Desktop.Services.WpfBackend.LoadLightChannelSettings(topic, effect);
-            LightChannelSettings settings = current with
-            {
-                Effect = effect,
-                //  HID 连续机型：存精确百分比 + 折算档位（EC 回落用）；其它通道保持原档位语义。
-                Light = hidContinuous ? MROToolkit.Desktop.Services.WpfBackend.MapPercentToLevel(light) : light,
-                BrightnessPct = hidContinuous ? light : current.BrightnessPct,
-                Speed = speedValue,
-                ColorArgb = colorArgb,
-                MixColors = (int[])mixColors.Clone(),
-                ManualIndexes = (int[])manualIndexes.Clone(),
-                BreathingIndex = breathingIndex,
-                UsePresetColor = false
-            };
-            MROToolkit.Desktop.Services.WpfBackend.SaveLightChannelSettings(topic, settings);
-            if (_owner == null)
-            {
-                StatusText.Text = WpfStrings.StatusLightSavedOffline;
-                return;
-            }
-            bool ok = await _owner.WideApplyLightAsync(topic, effect, light, speedValue, colorArgb, powerOn, channelPowerOsd);
-            if (ok)
-            {
-                PublishAppliedPower();
-            }
-            StatusText.Text = ok
-                ? WpfStrings.L("灯光已下发：", "Lighting sent: ") + topic + " / " + effect
-                : WpfStrings.L("灯光下发失败：", "Failed to send lighting: ") + topic + " / " + effect;
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = string.Format(WpfStrings.StatusLightEditFailed, ex.Message);
-        }
     }
 
     private void WideDock_Click(object sender, RoutedEventArgs e)

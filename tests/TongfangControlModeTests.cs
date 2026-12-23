@@ -207,18 +207,16 @@ public class TongfangControlModeTests
     }
 
     [Theory]
-    [InlineData(0x10, false, -1, 3)]
-    [InlineData(0x11, false, -1, 3)]
-    [InlineData(0x12, false, -1, 3)]
-    [InlineData(0x02, false, -1, 0)]
-    [InlineData(0x01, false, -1, 1)]
-    [InlineData(0x03, false, -1, 2)]
-    [InlineData(0x00, false, -1, 0)]
-    // 本次下发自定义且 0x7AB 没被改走 ⇒ 仍按自定义显示。
-    [InlineData(0x01, true, 1, 3)]
-    public void NucVisualModeKeepsCustomWhenGateBitOrSelfCustom(int raw, bool selfCustom, int selfFanMode, int expected)
+    [InlineData(0x10, 3)]
+    [InlineData(0x11, 3)]
+    [InlineData(0x12, 3)]
+    [InlineData(0x02, 0)]
+    [InlineData(0x01, 1)]
+    [InlineData(0x03, 2)]
+    [InlineData(0x00, 0)]
+    public void NucVisualModeDecodesCustomGateBit(int raw, int expected)
     {
-        Assert.Equal(expected, NucPerformanceMode.DecodeVisualMode(raw, selfCustom, selfFanMode));
+        Assert.Equal(expected, NucPerformanceMode.DecodeVisualMode(raw));
     }
 
     [Theory]

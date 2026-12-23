@@ -36,10 +36,14 @@ namespace MROToolkit.Hardware
 				PersistCurveSettings(modeId, cpu, gpu, cpuTemps, gpuTemps, enabled: false);
 				return new FanCurveApplyOutcome(FanCurveApplyStatus.SavedNotPushed);
 			}
-			Target target = Target.Capture(hw);
+            Target requested = Target.Capture(hw);
 			await ApplyGate.WaitAsync().ConfigureAwait(false);
 			try
 			{
+                Target? readyTarget = await ReadTargetAsync(hw, requested, CancellationToken.None).ConfigureAwait(false);
+                if (readyTarget == null)
+                    return new FanCurveApplyOutcome(FanCurveApplyStatus.SaveFailed, "风扇曲线档位尚未就绪", PreserveDirty: true);
+                Target target = readyTarget.Value;
 				int[] cpuApply = MechrevoHw.NormalizeFanCurve(cpu, hw.CpuCurveUpT);
 				int[] gpuApply = MechrevoHw.NormalizeFanCurve(gpu, hw.GpuCurveUpT);
 				FanCurveOutcome result = await ApplyLockedAsync(hw, target, cpuApply, gpuApply, CancellationToken.None).ConfigureAwait(false);
@@ -68,19 +72,58 @@ namespace MROToolkit.Hardware
 
 		internal static async Task<FanCurveOutcome> ApplyAsync(MechrevoHw hw, int[]? cpu, int[]? gpu, CancellationToken ct)
 		{
-			Target target = Target.Capture(hw);
+            Target requested = Target.Capture(hw);
 			await ApplyGate.WaitAsync(ct).ConfigureAwait(false);
 			try
 			{
-				return await ApplyLockedAsync(hw, target,
+                Target? target = await ReadTargetAsync(hw, requested, ct).ConfigureAwait(false);
+                if (target == null)
+                    return new FanCurveOutcome(false, Writer, "风扇曲线档位尚未就绪");
+                return await ApplyLockedAsync(hw, target.Value,
 					cpu == null ? null : MechrevoHw.NormalizeFanCurve(cpu, hw.CpuCurveUpT),
 					gpu == null ? null : MechrevoHw.NormalizeFanCurve(gpu, hw.GpuCurveUpT), ct).ConfigureAwait(false);
 			}
-			finally
-			{
-				ApplyGate.Release();
-			}
-		}
+
+            finally
+            {
+                ApplyGate.Release();
+            }
+        }
+
+        private static async Task<Target?> ReadTargetAsync(MechrevoHw hw, Target requested, CancellationToken ct)
+        {
+            int epoch = requested.Epoch;
+            int mode = requested.Mode;
+            int profile = requested.Profile;
+            if (!hw.IsGcuConnected || hw.GcuConnectionEpoch != epoch
+                || hw.OperatingMode != mode || hw.CustomProfileIndex != profile) return null;
+            long statusVersion = hw.FanStatusVersion;
+            long tableVersion = hw.FanTableVersion;
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await hw.Publish("Fan/Control", new Dictionary<string, object> { ["Action"] = "GETSTATUS" }).ConfigureAwait(false);
+                await hw.Publish("Fan/Control", new Dictionary<string, object> { ["Action"] = "GET_FAN_SPEED_CURVE_SETTING" }).ConfigureAwait(false);
+            }
+            catch when (!hw.IsGcuConnected || hw.GcuConnectionEpoch != epoch)
+            {
+                ct.ThrowIfCancellationRequested();
+                return null;
+            }
+            bool ready = await hw.WaitForStateAsync(() => hw.IsGcuConnected && hw.GcuConnectionEpoch == epoch
+                && hw.OperatingMode == mode && hw.CustomProfileIndex == profile
+                && hw.FanStatusVersion > statusVersion && hw.FanTableVersion > tableVersion
+                && hw.CurveName.Length > 0 && (hw.TableName.Length == 0 || hw.TableName == hw.CurveName),
+                TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (!ready)
+            {
+                Logger.WriteError($"[fan] GCU 曲线目标未就绪 connected={hw.IsGcuConnected} epoch={epoch}/{hw.GcuConnectionEpoch} mode={mode} profile={profile} status={hw.TableName} table={hw.CurveName} statusVersion={statusVersion}/{hw.FanStatusVersion} tableVersion={tableVersion}/{hw.FanTableVersion}");
+                return null;
+            }
+            Target target = new Target(hw.TableName.Length > 0 ? hw.TableName : hw.CurveName, mode, profile, epoch);
+            return target.IsCurrent(hw) ? target : null;
+        }
 
 		private static async Task<FanCurveOutcome> ApplyLockedAsync(MechrevoHw hw, Target target, int[]? cpu, int[]? gpu, CancellationToken ct)
 		{
@@ -122,7 +165,9 @@ namespace MROToolkit.Hardware
 				await Task.Delay(250, ct).ConfigureAwait(false);
 			} while (Environment.TickCount64 < deadline);
 
-			Logger.WriteLine($"[fan] GCU 曲线回读 [{target.Name}]：{detail} · 下发 CPU={string.Join(",", cpu ?? [])} GPU={string.Join(",", gpu ?? [])}");
+            string fanCurveLog = $"[fan] GCU 曲线回读 [{target.Name}]：确认={verified} · {detail} · 下发 CPU={string.Join(",", cpu ?? [])} GPU={string.Join(",", gpu ?? [])}";
+            if (verified) Logger.WriteLine(fanCurveLog);
+            else Logger.WriteError(fanCurveLog);
 			return new FanCurveOutcome(verified, Writer,
 				verified ? $"曲线已下发并回读确认（{detail}）" : $"曲线回读未确认（{detail}）");
 		}

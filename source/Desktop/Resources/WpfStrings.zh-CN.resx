@@ -3282,28 +3282,28 @@ GCU：{0} · 宝龙达：{1} · 无界：{2}</value>
     <value>已关闭启动时检查更新</value>
   </data>
   <data name="SettingsLogoLightChannel" xml:space="preserve">
-    <value>Logo 灯通道</value>
+    <value>Logo 灯类型</value>
   </data>
   <data name="SettingsAutoPerDeclaration" xml:space="preserve">
     <value>自动（按机型声明）</value>
   </data>
   <data name="SettingsECLidLogo" xml:space="preserve">
-    <value>EC（A 面 Logo）</value>
+    <value>图标形 Logo</value>
   </data>
   <data name="SettingsUSBHIDLogo" xml:space="preserve">
-    <value>USB（HID Logo）</value>
+    <value>字母形 Logo</value>
   </data>
   <data name="SettingsLogoEcHint" xml:space="preserve">
-    <value>强制走 A 面 EC 通道（0x7AB/0x78C/0x7C5）。写入会与键盘背光共用提交位。</value>
+    <value>图标形 Logo，走 A 面 EC 通道（0x7AB/0x78C/0x7C5）。写入会与键盘背光共用提交位。</value>
   </data>
   <data name="SettingsLogoHidHint" xml:space="preserve">
-    <value>强制走 USB HID 通道（需要 USB 7001/7000 Logo）。</value>
+    <value>字母形 Logo，走 USB HID 通道（需要 USB 7001/7000 Logo）。</value>
   </data>
   <data name="SettingsLogoAutoHint" xml:space="preserve">
     <value>按机型声明与本地证据自动判定；判定为不支持时本通道不发指令。</value>
   </data>
   <data name="SettingsLogoChannelPrefix" xml:space="preserve">
-    <value>Logo 灯通道已改为 </value>
+    <value>Logo 灯类型已改为 </value>
   </data>
   <data name="SettingsPawnRestartRequired" xml:space="preserve">
     <value>PawnIO 已安装，重启电脑后生效。</value>
@@ -3361,4 +3361,10 @@ GCU：{0} · 宝龙达：{1} · 无界：{2}</value>
   </data>
   <data name="SettingsOpenUserConfigFolder" xml:space="preserve"><value>打开用户配置目录</value></data>
   <data name="SettingsOpenUserConfigFolderFailed" xml:space="preserve"><value>打开用户配置目录失败：</value></data>
+  <data name="ArgusHardwareReference" xml:space="preserve">
+    <value>Ray-lea/Argus — Windows CPU 频率计数器读取参考（AGPL-3.0）</value>
+  </data>
+  <data name="LightingDirection" xml:space="preserve"><value>方向</value></data>
+  <data name="LightingLeftRight" xml:space="preserve"><value>从左到右</value></data>
+  <data name="LightingRightLeft" xml:space="preserve"><value>从右到左</value></data>
 </root>

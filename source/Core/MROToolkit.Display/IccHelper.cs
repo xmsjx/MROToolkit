@@ -492,12 +492,15 @@ public static class IccHelper
         string? display = ScreenNative.FindLaptopScreen(log: true);
         if (string.IsNullOrEmpty(display)) return null;
         string? name = null;
+        int active = 0;
         MonitorInfo monitor = new() { Size = Marshal.SizeOf<MonitorInfo>() };
         for (uint index = 0; EnumDisplayDevices(display, index, ref monitor, 0); index++)
         {
             if ((monitor.Flags & 1) == 0) continue;
-            if (name != null) return null;
-            name = monitor.Name;
+            active++;
+            // 多于一个活动显示设备时拒绝（即使某个设备的 Key 为空也要按活动数判定）。
+            if (active > 1) return null;
+            name = string.IsNullOrWhiteSpace(monitor.Key) ? null : monitor.Key;
         }
         return name;
     }
@@ -577,12 +580,12 @@ public static class IccHelper
             string? device = MonitorName();
             if (string.IsNullOrEmpty(device))
             {
-                Logger.WriteLine("ICC 应用失败：找不到内屏设备");
+                Logger.WriteError("ICC 应用失败：找不到内屏设备");
                 return false;
             }
             if (!File.Exists(profilePath))
             {
-                Logger.WriteLine("ICC 应用失败：配置文件不存在 " + profilePath);
+                Logger.WriteError("ICC 应用失败：配置文件不存在 " + profilePath);
                 return false;
             }
             string name = Path.GetFileName(profilePath);
@@ -594,12 +597,12 @@ public static class IccHelper
             }
             if (!File.Exists(installed) && !InstallColorProfileW(null, profilePath))
             {
-                Logger.WriteLine("ICC 应用失败：安装配置文件失败 Win32=" + Marshal.GetLastWin32Error());
+                Logger.WriteError("ICC 应用失败：安装配置文件失败 Win32=" + Marshal.GetLastWin32Error());
                 return false;
             }
             if (!WcsGetUsePerUserProfiles(device, DisplayClass, out bool perUser))
             {
-                Logger.WriteLine("ICC 应用失败：读取按用户配置开关失败 Win32=" + Marshal.GetLastWin32Error());
+                Logger.WriteError("ICC 应用失败：读取按用户配置开关失败 Win32=" + Marshal.GetLastWin32Error());
                 return false;
             }
             string? previous = DefaultProfile(device);
@@ -608,14 +611,14 @@ public static class IccHelper
                 && string.Equals(previous, owned, StringComparison.OrdinalIgnoreCase) && perUser;
             if (!perUser && !WcsSetUsePerUserProfiles(device, DisplayClass, true))
             {
-                Logger.WriteLine("ICC 应用失败：启用按用户配置失败 Win32=" + Marshal.GetLastWin32Error());
+                Logger.WriteError("ICC 应用失败：启用按用户配置失败 Win32=" + Marshal.GetLastWin32Error());
                 return false;
             }
             bool alreadyDefault = string.Equals(previous, name, StringComparison.OrdinalIgnoreCase);
             bool associated = !alreadyDefault && WcsAssociateColorProfileWithDevice(1, name, device);
             if (!SetProfile(device, name))
             {
-                Logger.WriteLine("ICC 默认配置未确认：" + name + " Win32=" + Marshal.GetLastWin32Error());
+                Logger.WriteError("ICC 默认配置未确认：" + name + " Win32=" + Marshal.GetLastWin32Error());
                 if (associated) WcsDisassociateColorProfileFromDevice(1, name, device);
                 if (!string.IsNullOrEmpty(previous)) SetProfile(device, previous);
                 if (!perUser) WcsSetUsePerUserProfiles(device, DisplayClass, false);

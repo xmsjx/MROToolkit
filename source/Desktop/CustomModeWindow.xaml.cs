@@ -964,10 +964,17 @@ public partial class CustomModeWindow : Window
         TccSwitch.IsChecked = s.TccOn == true;
         SetSlider(TccSlider, TccText, s.TccTarget ?? 95);
         _linkedGpuPower = null;
-        DbSwitch.IsChecked = s.GpuDynamicBoostOn == true;
-        SetSlider(DbSlider, DbText, s.GpuDynamicBoost ?? 25);
+        (int? nucDefaultTgp, int? nucDefaultDb, bool? nucDefaultDbOn) = WpfBackend.HwOrProgram?.IsNucX15Family == true
+            ? WpfBackend.NewProfileGpuPower()
+            : (null, null, null);
+        DbSwitch.IsChecked = s.GpuDynamicBoostOn ?? (nucDefaultDbOn == true);
+        SetSlider(DbSlider, DbText, s.GpuDynamicBoost ?? nucDefaultDb ?? 25);
         int defaultTgp = 100;
-        if (WpfBackend.DgpuGeneration == MROToolkit.Gpu.DgpuGenerationKind.Gen50)
+        if (nucDefaultTgp.HasValue)
+        {
+            defaultTgp = nucDefaultTgp.Value;
+        }
+        else if (WpfBackend.DgpuGeneration == MROToolkit.Gpu.DgpuGenerationKind.Gen50)
         {
             int reported = WpfBackend.GpuTgp;
             defaultTgp = reported > 0 ? reported : Math.Max(0, WpfBackend.GpuTgpMinimum);
@@ -1436,7 +1443,7 @@ public partial class CustomModeWindow : Window
             SetSliderRange(DbSlider, 0, gpuCaps.DbMaxWatts);
             DbSlider.Value = Math.Clamp(DbSlider.Value, 0, gpuCaps.DbMaxWatts);
         }
-        SetSliderRange(FanDelaySlider, MROToolkit.Desktop.Services.WpfBackend.FanSwitchSpeedMinimum, Math.Min(MROToolkit.Desktop.Services.WpfBackend.FanSwitchSpeedMaximum, 12700));
+        SetSliderRange(FanDelaySlider, MROToolkit.Desktop.Services.WpfBackend.FanSwitchSpeedMinimum, Math.Min(MROToolkit.Desktop.Services.WpfBackend.FanSwitchSpeedMaximum, 1500));
         if (WpfBackend.MachineIsWujie16Pro)
         {
             SetSliderRange(Pl1Slider, 5, 100);
@@ -1469,7 +1476,7 @@ public partial class CustomModeWindow : Window
             SetSliderRange(TccSlider, MROToolkit.Desktop.Services.WpfBackend.TccMinimum, MROToolkit.Desktop.Services.WpfBackend.TccMaximum);
             SetSliderRange(GpuTgpSlider, MROToolkit.Desktop.Services.WpfBackend.GpuTgpMinimum, MROToolkit.Desktop.Services.WpfBackend.GpuTgpMaximum);
             SetSliderRange(DbSlider, MROToolkit.Desktop.Services.WpfBackend.GpuDbMinimum, MROToolkit.Desktop.Services.WpfBackend.GpuDbMaximum);
-            SetSliderRange(FanDelaySlider, MROToolkit.Desktop.Services.WpfBackend.FanSwitchSpeedMinimum, Math.Min(MROToolkit.Desktop.Services.WpfBackend.FanSwitchSpeedMaximum, 12700));
+            SetSliderRange(FanDelaySlider, MROToolkit.Desktop.Services.WpfBackend.FanSwitchSpeedMinimum, Math.Min(MROToolkit.Desktop.Services.WpfBackend.FanSwitchSpeedMaximum, 1500));
             if (MROToolkit.Desktop.Services.WpfBackend.TryGetGpuTgpRange(hw, out var nucGpuCaps))
             {
                 SetSliderRange(GpuTgpSlider, nucGpuCaps.FloorWatts, nucGpuCaps.BaseMaxWatts);
@@ -1481,7 +1488,7 @@ public partial class CustomModeWindow : Window
             if (TccSlider.Maximum <= TccSlider.Minimum) SetSliderRange(TccSlider, 75, 100);
             if (GpuTgpSlider.Maximum <= GpuTgpSlider.Minimum) SetSliderRange(GpuTgpSlider, 60, 175);
             if (DbSlider.Maximum <= DbSlider.Minimum) SetSliderRange(DbSlider, 0, 30);
-            if (FanDelaySlider.Maximum <= FanDelaySlider.Minimum) SetSliderRange(FanDelaySlider, 100, 10000);
+            if (FanDelaySlider.Maximum <= FanDelaySlider.Minimum) SetSliderRange(FanDelaySlider, 100, 1500);
         }
         // 30 系固件配置编辑器是完整参数页；能力位滞后时不能把整页做成只读。
         bool vendorProfile = _firmwareMode;
@@ -1519,7 +1526,7 @@ public partial class CustomModeWindow : Window
             DbSwitch.Opacity = 1.0;
             if (DbSwitch.IsChecked == true) DbSlider.Opacity = 1.0;
         }
-        FanDelaySlider.Maximum = Math.Min(FanDelaySlider.Maximum, 1000);
+        FanDelaySlider.Maximum = Math.Min(FanDelaySlider.Maximum, 1500);
         FanDelaySlider.Value = Math.Clamp(FanDelaySlider.Value, FanDelaySlider.Minimum, FanDelaySlider.Maximum);
     }
 
@@ -2026,7 +2033,15 @@ public partial class CustomModeWindow : Window
         }
         else
         {
-            GpuTgpText.Text = DbText.Text = "—";
+            (int? defaultTgp, int? defaultDb, bool? defaultDbOn) = WpfBackend.HwOrProgram?.IsNucX15Family == true
+                ? WpfBackend.NewProfileGpuPower() : (null, null, null);
+            int? shownTgp = settings.GpuTgp ?? defaultTgp;
+            int? shownDb = settings.GpuDynamicBoost ?? defaultDb;
+            if (shownTgp.HasValue) SetSlider(GpuTgpSlider, GpuTgpText, shownTgp.Value);
+            else GpuTgpText.Text = "—";
+            if (shownDb.HasValue) SetSlider(DbSlider, DbText, shownDb.Value);
+            else DbText.Text = "—";
+            DbSwitch.IsChecked = settings.GpuDynamicBoostOn ?? defaultDbOn;
         }
     }
 
@@ -2180,8 +2195,6 @@ public partial class CustomModeWindow : Window
             {
                 pl4ForEc = Math.Max(0, pl4 / 2);
             }
-            // 先落模式字节，再写自定义门控和 trigger，避免门控被后续模式写入清掉。
-            MROToolkit.Desktop.Services.WpfBackend.TrySetCustomModeGate();
             bool cpuOk = MROToolkit.Desktop.Services.NucPerfApplyService.ApplyCpuCustom(
                 pl1, pl2, pl4ForEc, tcc, out string detail);
         if (cpuOk)
@@ -2192,17 +2205,11 @@ public partial class CustomModeWindow : Window
                 MROToolkit.Mode.PerfModeService.Instance?.ActivateLocalProfile(modeId);
             }
         }
-            string customModeDetail;
-            if (MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily)
+            if (cpuOk && !MROToolkit.Desktop.Services.WpfBackend.MachineIsNucUmiFamily)
             {
-                // NUC 自定义功耗已在 ApplyCpuCustom 内按同方通用 EC 档位状态下发，这里不再重复触发。
-                customModeDetail = "NUC/UMI 自定义档已按同方通用 EC 档位状态下发";
+                cpuOk = MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryApplyMode(3, out string customModeDetail);
+                detail += " · " + customModeDetail;
             }
-            else
-            {
-                MROToolkit.Desktop.Services.WpfBackend.TongfangEcTryApplyMode(3, out customModeDetail);
-            }
-            detail += " · " + customModeDetail;
             IReadOnlyList<MROToolkit.Mode.PerfApplyStep> systemSteps =
                 MROToolkit.Mode.PerfModeApplyPlanner.BuildSystemSettings(edited);
             bool systemOk = true;

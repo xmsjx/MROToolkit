@@ -1,6 +1,4 @@
 using System;
-using System.Threading;
-using System.Threading.Tasks;
 using MROToolkit.Hardware;
 using MROToolkit.Hardware.FanCurve;
 using MROToolkit.Mode;
@@ -23,55 +21,6 @@ internal enum SavedCurveOutcome
 /// </summary>
 internal static class EcFanCurveAutoApply
 {
-	private static int _scheduled;
-
-	internal static void Schedule()
-	{
-		if (!TongfangControlModeService.IsEcMode)
-		{
-			return;
-		}
-		if (Program.hw?.WujieSmuApu == true || Program.hw?.UsesBaolongda == true)
-		{
-			// 这两类各有自己的风扇曲线通道，不走本路径。
-			return;
-		}
-		if (Interlocked.Exchange(ref _scheduled, 1) != 0)
-		{
-			return;
-		}
-		_ = Task.Run(async delegate
-		{
-			try
-			{
-				// 等档位回读/模式重放稳定（与无界那条一致）。
-				await Task.Delay(TimeSpan.FromSeconds(4)).ConfigureAwait(continueOnCapturedContext: false);
-				ApplyIfNeeded();
-			}
-			catch (Exception ex)
-			{
-				Logger.WriteLine("[fan] EC 开机自动曲线失败（已吞掉）：" + ex.GetType().Name + " " + ex.Message);
-			}
-		});
-	}
-
-	private static void ApplyIfNeeded()
-	{
-		PerfModeService? perf = PerfModeService.Instance;
-		PerfModeDefinition? active = perf?.Active;
-		if (active == null)
-		{
-			Logger.WriteLine("[fan] EC 开机自动曲线：当前没有活动档位，跳过");
-			return;
-		}
-		if (!active.IsCustom)
-		{
-			Logger.WriteLine("[fan] EC 开机自动曲线：当前档位=" + active.Id + "（非自定义），跳过");
-			return;
-		}
-		ApplySavedCurve(active);
-	}
-
 	/// <summary>
 	/// 按某个档位存档重写一次 EC 风扇表。开机重放与切档共用这条路径：
 	/// EC 直连没有固件槽，切到自定义档不会自己把曲线带出来。

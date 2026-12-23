@@ -1351,10 +1351,6 @@ internal sealed class BackendProbe : IDisposable
 
     internal async Task<bool> SetKeyboardPowerAsync(bool on)
     {
-        if (LightPreviewSkip("keyboard-power:" + on))
-        {
-            return true;
-        }
         try
         {
             if (_service != null)
@@ -1384,23 +1380,8 @@ internal sealed class BackendProbe : IDisposable
         }
     }
 
-    /// <summary>预览版：灯光下发一律跳过，只回报成功（开关不回弹、不碰硬件）。</summary>
-    private static bool LightPreviewSkip(string what)
-    {
-        if (!MROToolkit.Desktop.Services.LightPreviewMode.Enabled)
-        {
-            return false;
-        }
-        Logger.WriteErrorIfChanged("light-preview-" + what, "[light-preview] 跳过灯光下发 · " + what);
-        return true;
-    }
-
     internal async Task<bool> SetLightPowerAsync(string topic, bool on)
     {
-        if (LightPreviewSkip("power:" + topic))
-        {
-            return true;
-        }
         try
         {
             if (string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal))
@@ -1433,10 +1414,6 @@ internal sealed class BackendProbe : IDisposable
 
     internal async Task<bool> SetKeyboardEffectAsync(string effect)
     {
-        if (LightPreviewSkip("keyboard:" + effect))
-        {
-            return true;
-        }
         try
         {
             (int light, int speed, Color? color) = ReadLightArgs("Keyboard/Ctrl", effect, keyboard: true);
@@ -1526,10 +1503,6 @@ internal sealed class BackendProbe : IDisposable
 
     internal async Task<bool> SetHingeEffectAsync(string effect)
     {
-        if (LightPreviewSkip("hinge:" + effect))
-        {
-            return true;
-        }
         try
         {
             (int light, int speed, Color? color) = ReadLightArgs("HidLightbar_Hinge/Ctrl", effect, keyboard: false);
@@ -1548,10 +1521,6 @@ internal sealed class BackendProbe : IDisposable
 
     internal async Task<bool> SetSyncEffectAsync(string effect)
     {
-        if (LightPreviewSkip("sync:" + effect))
-        {
-            return true;
-        }
         try
         {
             (int light, int speed, Color? color) = ReadLightArgs("HidLightbar_Sync/Ctrl", effect, keyboard: false);
@@ -1565,10 +1534,6 @@ internal sealed class BackendProbe : IDisposable
 
     internal async Task<bool> SetLightbarEffectAsync(string effect)
     {
-        if (LightPreviewSkip("lightbar:" + effect))
-        {
-            return true;
-        }
         try
         {
             (int light, int speed, Color? color) = ReadLightArgs("HidLightbar/Ctrl", effect, keyboard: false);
@@ -1604,10 +1569,6 @@ internal sealed class BackendProbe : IDisposable
 
     internal async Task<bool> SetLogoEffectAsync(string effect)
     {
-        if (LightPreviewSkip("logo:" + effect))
-        {
-            return true;
-        }
         try
         {
             (int light, int speed, Color? color) = ReadLightArgs("HidLightbar_Logo/Ctrl", effect, keyboard: false);

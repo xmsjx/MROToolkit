@@ -33,9 +33,9 @@ internal static class AudioEndpointMic
 	private static string _lastNote = "尚未探测";
 
 	/// <summary>读取同一快照的可用性与静音状态，不可用时返回 false。</summary>
-	internal static bool TryGetMute(out bool muted)
+	internal static bool TryGetMute(out bool muted, bool force = false)
 	{
-		Probe(force: false);
+		Probe(force);
 		lock (Gate)
 		{
 			muted = _available && _muted;
@@ -243,14 +243,19 @@ internal class MMDeviceEnumerator
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IMMDeviceEnumerator
 {
+	[PreserveSig]
 	int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
 
+	[PreserveSig]
 	int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
 
+	[PreserveSig]
 	int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
 
+	[PreserveSig]
 	int RegisterEndpointNotificationCallback(IntPtr client);
 
+	[PreserveSig]
 	int UnregisterEndpointNotificationCallback(IntPtr client);
 }
 
@@ -260,8 +265,10 @@ internal interface IMMDeviceEnumerator
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IMMDeviceCollection
 {
+	[PreserveSig]
 	int GetCount(out int count);
 
+	[PreserveSig]
 	int Item(int index, out IMMDevice device);
 }
 
@@ -271,8 +278,10 @@ internal interface IMMDeviceCollection
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IMMDevice
 {
+	[PreserveSig]
 	int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object interfacePointer);
 
+	[PreserveSig]
 	int OpenPropertyStore(int stgmAccess, out IntPtr properties);
 }
 
@@ -285,39 +294,57 @@ internal interface IMMDevice
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IAudioEndpointVolume
 {
+	[PreserveSig]
 	int RegisterControlChangeNotify(IntPtr notify);
 
+	[PreserveSig]
 	int UnregisterControlChangeNotify(IntPtr notify);
 
+	[PreserveSig]
 	int GetChannelCount(out int channelCount);
 
+	[PreserveSig]
 	int SetMasterVolumeLevel(float level, ref Guid eventContext);
 
+	[PreserveSig]
 	int SetMasterVolumeLevelScalar(float level, ref Guid eventContext);
 
+	[PreserveSig]
 	int GetMasterVolumeLevel(out float level);
 
+	[PreserveSig]
 	int GetMasterVolumeLevelScalar(out float level);
 
+	[PreserveSig]
 	int SetChannelVolumeLevel(uint channel, float level, ref Guid eventContext);
 
+	[PreserveSig]
 	int SetChannelVolumeLevelScalar(uint channel, float level, ref Guid eventContext);
 
+	[PreserveSig]
 	int GetChannelVolumeLevel(uint channel, out float level);
 
+	[PreserveSig]
 	int GetChannelVolumeLevelScalar(uint channel, out float level);
 
+	[PreserveSig]
 	int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid eventContext);
 
+	[PreserveSig]
 	int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
 
+	[PreserveSig]
 	int GetVolumeStepInfo(out uint step, out uint stepCount);
 
+	[PreserveSig]
 	int VolumeStepUp(ref Guid eventContext);
 
+	[PreserveSig]
 	int VolumeStepDown(ref Guid eventContext);
 
+	[PreserveSig]
 	int QueryHardwareSupport(out uint hardwareSupportMask);
 
+	[PreserveSig]
 	int GetVolumeRange(out float min, out float max, out float increment);
 }

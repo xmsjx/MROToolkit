@@ -212,6 +212,7 @@ public partial class KeyboardRgb : IDisposable
 
 	/// <summary>热切换请求：非负表示在跑的帧线程应在当前帧后切到该效果，线程不重启。</summary>
 	private int _pendingMode = -1;
+	private int _suspendedMode = -1;
 
 	private int _generation;
 
@@ -312,6 +313,7 @@ public partial class KeyboardRgb : IDisposable
 
 	private bool PlayFirmware(int mode, bool persist = false)
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		if (_stream == null || _reconnecting || !LightingFirmware.HasValue) return false;
 		if (!HidStreamerEffects.IsFirmwareAllowed(mode))
 		{
@@ -342,6 +344,7 @@ public partial class KeyboardRgb : IDisposable
 	/// <summary>把 512 字节逐键静态画面写到键盘（固件自定义画面 1051）；默认不写闪存，仅逐键 HID 机型可用。</summary>
 	public bool PlayFirmwareCustomFrame(byte[] frame, bool persist = false)
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		if (frame == null || frame.Length != 512)
 		{
 			Logger.WriteError("[hid-fx] 自定义画面帧长度必须为 512");
@@ -416,6 +419,7 @@ public partial class KeyboardRgb : IDisposable
 
 	private bool WriteArchiveSet(HidDeviceWin stream, FirmwareFrameSet set, string action)
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		int written = set.WriteTo(stream.SetFeature, stream.Write, detail => Logger.WriteError("[kb-archive] " + detail));
 		_firmwarePlayback = true;
 		Logger.WriteError($"[kb-archive] {action} mode={set.Mode} 保存={(set.Persist ? 1 : 0)} 帧 {written}/{set.Writes.Count}");
@@ -1097,6 +1101,7 @@ public partial class KeyboardRgb : IDisposable
 
 	private bool EnterCustomMode()
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		_firmwarePlayback = false;
 		if (!_stream.SetFeature(Step1))
 		{
@@ -1115,6 +1120,7 @@ public partial class KeyboardRgb : IDisposable
 
 	public async Task<bool> EnsureHidReadyAsync()
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		if (ControllerAvailability != FeatureAvailability.Unknown)
 		{
 			return ControllerAvailability == FeatureAvailability.Supported;
@@ -1185,6 +1191,7 @@ public partial class KeyboardRgb : IDisposable
 
 	private bool Reconnect()
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		if (ReconnectProbe != null)
 		{
 			return ReconnectProbe();
@@ -1638,6 +1645,7 @@ public partial class KeyboardRgb : IDisposable
 
 	public bool ApplyBrightnessToDevice()
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		if (_firmwareWriting || _disposed || _ending) return false;
 		lock (_lock)
 		{
@@ -1673,6 +1681,7 @@ public partial class KeyboardRgb : IDisposable
 
 	public bool ReInitCustomMode()
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		if (_firmwareWriting || _disposed || _ending) return false;
 		lock (_lock)
 		{
@@ -1692,6 +1701,7 @@ public partial class KeyboardRgb : IDisposable
 	/// <returns>是否真的做了切换。</returns>
 	public bool ParkOnStaticBeforeExit()
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		try
 		{
 			if (_stream == null)
@@ -1719,6 +1729,7 @@ public partial class KeyboardRgb : IDisposable
 	/// <summary>暂停帧流，串行发送固件帧，再按最新意图恢复。</summary>
 	internal bool RunFirmwareSession(Func<HidDeviceWin, bool> command, bool resumePreviousMode, int holdMs = 1500)
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		if (!Monitor.TryEnter(_firmwareWriteGate)) return false;
 		try
 		{
@@ -1781,6 +1792,7 @@ public partial class KeyboardRgb : IDisposable
 	/// <returns>是否真的把交还帧写出去了。</returns>
 	public bool HandBackToFirmware()
 	{
+		if (LegacyLightingGate.DisableLegacyKeyboardRendering) return false;
 		_ending = true;
 		lock (_firmwareWriteGate)
 		lock (_startLock)
@@ -1861,6 +1873,34 @@ public partial class KeyboardRgb : IDisposable
 				return;
 			}
 			StopEffectInternal(sendOffFrame: true);
+		}
+	}
+
+	/// <summary>TopLapRGB 接管键盘灯：停掉 MRT 帧流并保持设备静默，不发送任何帧。</summary>
+	public void SuspendForTopLapRgb()
+	{
+		lock (_startLock)
+		{
+			if (_disposed || _ending) return;
+			int pendingMode = Interlocked.Exchange(ref _pendingMode, -1);
+			if (pendingMode >= 0) _suspendedMode = pendingMode;
+			else if (_activeMode >= 0) _suspendedMode = _activeMode;
+			if (_effectThread != null || _activeMode >= 0 || pendingMode >= 0)
+				StopEffectInternal(sendOffFrame: false);
+		}
+	}
+
+	/// <summary>切回 MRT 原生后恢复接管前的 MRT 灯效帧流。</summary>
+	public void ResumeAfterTopLapRgb()
+	{
+		lock (_startLock)
+		{
+			int mode = _suspendedMode;
+			_suspendedMode = -1;
+			if (_disposed || _ending || mode < 0 || !KbPowerOn) return;
+			if (LegacyLightingGate.DisableLegacyKeyboardRendering) return;
+			StartMode(mode);
+			Logger.WriteError("[hid-fx] 切回 MRT 原生：恢复 HID 灯效 mode=" + mode);
 		}
 	}
 

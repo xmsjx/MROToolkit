@@ -14,6 +14,7 @@ internal sealed record EmdoorEwmiFanReading(int Index, int Rpm, string Error)
 /// </summary>
 internal sealed record EmdoorEwmiSnapshot(
 	long TakenAt,
+	long ModeSampledAt,
 	string ProtocolVersion,
 	string InstancePath,
 	EmdoorEwmiPerformanceMode PerformanceMode,

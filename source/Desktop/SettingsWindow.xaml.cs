@@ -268,6 +268,8 @@ public partial class SettingsWindow : Window
 		MROToolkit.AppConfig.Set("kbd_kind_override", tag);
 		// 立刻重探一次，免得用户改完还得重启才生效。
 		try { WpfBackend.MarkEcKeyboardActive(); } catch { }
+		MROToolkit.AppConfig.Flush();
+		_owner.RefreshKeyboardTypeUi();
 		Status(WpfStrings.SettingsKeyboardOverridePrefix + item.Content);
 	}
 
@@ -1491,6 +1493,8 @@ public partial class SettingsWindow : Window
         }
         AppConfig.Set("logo_channel", value);
         AppConfig.Flush();
+        _owner.RefreshKeyboardTypeUi();
+        _owner.ApplyUiVisibilityFromConfig();
         RefreshLogoChannelHint();
         Status(WpfStrings.SettingsLogoChannelPrefix + (item.Content?.ToString() ?? value.ToString()));
     }

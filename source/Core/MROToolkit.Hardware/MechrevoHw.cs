@@ -1355,7 +1355,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 
 	public int FanSwitchSpeedMinimum { get; private set; } = 100;
 
-	public int FanSwitchSpeedMaximum { get; private set; } = 12700;
+	public int FanSwitchSpeedMaximum { get; private set; } = 1500;
 
 	public bool TccAdjustable
 	{
@@ -11462,8 +11462,8 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 		}
 		if (num16 >= 0)
 		{
-			// 官方控制台风扇灵敏度上限 12700ms。
-			FanSwitchSpeedMaximum = Math.Min(num16, 12700);
+			// 风扇转换时间范围限制为 1500 ms/0.5%。
+			FanSwitchSpeedMaximum = Math.Min(num16, 1500);
 		}
 		bool? flag4 = OptionalBool(o, "GameWhitelistSwitch");
 		if (flag4.HasValue)

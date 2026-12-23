@@ -7,6 +7,9 @@ namespace MROToolkit.Desktop;
 
 internal static class AppTheme
 {
+    internal const string DarkWindowBackgroundHex = "#0B0D10";
+    internal const string LightWindowBackgroundHex = "#F7F8FA";
+
     private static readonly Lazy<BitmapImage> LightIcon = new(() => LoadIcon("app.png"));
     private static readonly Lazy<BitmapImage> DarkIcon = new(() => LoadIcon("app-dark.png"));
 
@@ -21,7 +24,7 @@ internal static class AppTheme
             resources["AppIcon"] = icon;
         if (dark)
         {
-            resources["WindowBgBrush"] = Brush("#0B0D10");
+            resources["WindowBgBrush"] = Brush(DarkWindowBackgroundHex);
             resources["CardBrush"] = Brush("#FF161A20");
             resources["DockBrush"] = Brush("#B3161A20");
             resources["CardBorderBrush"] = Brush("#2AFFFFFF");
@@ -46,7 +49,7 @@ internal static class AppTheme
         }
         else
         {
-            resources["WindowBgBrush"] = Brush("#F7F8FA");
+            resources["WindowBgBrush"] = Brush(LightWindowBackgroundHex);
             resources["CardBrush"] = Brush("#FFFFFFFF");
             resources["DockBrush"] = Brush("#CCFFFFFF");
             resources["CardBorderBrush"] = Brush("#33000000");

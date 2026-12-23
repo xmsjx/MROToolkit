@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,6 +12,23 @@ namespace MROToolkit.Desktop;
 
 public partial class LightEditorWindow : Window
 {
+    private async void TopLapRgb_Click(object sender, RoutedEventArgs e)
+    {
+        TopLapRgbButton.IsEnabled = false;
+        try
+        {
+            if (await TopLapRgbHostService.OpenFromKeyboardEditorAsync(this))
+            {
+                _powerOwner?.RefreshKeyboardLightingSourceUi();
+                Close();
+            }
+        }
+        finally
+        {
+            TopLapRgbButton.IsEnabled = true;
+        }
+    }
+
     private readonly string _topic;
     private OriginalStyleWindow? _powerOwner;
     private bool _powerEditPending;
@@ -55,6 +72,8 @@ public partial class LightEditorWindow : Window
     private bool _speedDragging;
     private bool _suppressAutoApply;
     private bool _applying;
+    private readonly Grid _directionRow = new() { Margin = new Thickness(0, 0, 0, 8) };
+    private readonly ComboBox _directionCombo = new();
     private bool _inline;
     private bool _pendingAutoApply;
 
@@ -67,6 +86,9 @@ public partial class LightEditorWindow : Window
         _colorPicker.ColorChanged += OnColorPickerChanged;
         ColorPickerHost.Children.Add(_colorPicker);
         bool keyboard = string.Equals(topic, LightingTopics.Keyboard, StringComparison.Ordinal);
+        TopLapRgbButton.Visibility = keyboard
+            && KeyboardChannelPolicy.SupportsTopLapRgbKeyboard(WpfBackend.HwOrProgram)
+            ? Visibility.Visible : Visibility.Collapsed;
         bool welcomeSupported = !keyboard || (!whiteBacklightOnly && WpfBackend.SupportsFirmwareWelcome);
         WelcomeAutoCheck.IsChecked = MROToolkit.AppConfig.Is("welcome_auto");
         WelcomeAutoCheck.IsEnabled = welcomeSupported;
@@ -83,7 +105,7 @@ public partial class LightEditorWindow : Window
         _whiteBacklightOnly = whiteBacklightOnly && string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal);
         _keyboard = string.Equals(topic, "Keyboard/Ctrl", StringComparison.Ordinal);
         _ecExperimentKeyboard = _keyboard && MROToolkit.Desktop.Services.WpfBackend.EcKbdActive;
-        _nucSingleZone = _keyboard
+        _nucSingleZone = _keyboard && WpfBackend.KeyboardKindOverride is "auto" or "single"
             && ((WpfBackend.MachineIsNucOnly
                     && MROToolkit.Desktop.Services.WpfBackend.rgb?.IsConnected != true
                     && MROToolkit.Desktop.Services.WpfBackend.NucKbdIsSingleZone())
@@ -171,6 +193,19 @@ public partial class LightEditorWindow : Window
         SpeedSlider.SmallChange = 1;
         SpeedSlider.LargeChange = 1;
         _settings = MROToolkit.Desktop.Services.WpfBackend.LoadLightChannelSettings(topic, effects.Length > 0 ? effects[0].Effect : "Single");
+        _directionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+        _directionRow.ColumnDefinitions.Add(new ColumnDefinition());
+        _directionRow.Children.Add(new TextBlock { Text = WpfStrings.LightingDirection, VerticalAlignment = VerticalAlignment.Center });
+        _directionCombo.Style = (Style)FindResource("RoundCombo");
+        _directionCombo.Items.Add(new ComboBoxItem { Content = WpfStrings.LightingLeftRight, Tag = "LeftRight" });
+        _directionCombo.Items.Add(new ComboBoxItem { Content = WpfStrings.LightingRightLeft, Tag = "RightLeft" });
+        _directionCombo.SelectedIndex = _settings.Direction == "RightLeft" ? 1 : 0;
+        _directionCombo.SelectionChanged += (_, _) => ScheduleAutoApply();
+        Grid.SetColumn(_directionCombo, 1);
+        _directionRow.Children.Add(_directionCombo);
+        Grid.SetRow(_directionRow, EditorRows.RowDefinitions.Count);
+        EditorRows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        EditorRows.Children.Add(_directionRow);
         _light = _hidContinuousLight
             ? Math.Clamp(_settings.RestoreBrightnessPercent, 0, 100)
             : Math.Clamp(_settings.Light, (int)LightSlider.Minimum, (int)LightSlider.Maximum);
@@ -216,12 +251,6 @@ public partial class LightEditorWindow : Window
             _mixColors = (int[])mix.Clone();
         }
         PowerCheck.IsChecked = _settings.PowerOn;
-        if (MROToolkit.Desktop.Services.LightPreviewMode.Enabled)
-        {
-            // 预览版：开关固定显示为开，所有下发在 WideApplyLightAsync 短路。
-            _suppressAutoApply = true;
-            PowerCheck.IsChecked = true;
-        }
         if (_ecExperimentKeyboard && MROToolkit.Desktop.Services.WpfBackend.EcKbdTryReadPower(out bool ecPowerOn))
         {
             // EC 模式没有 GCU 状态包，电源/白光亮度以 EC 回读为准。
@@ -254,11 +283,6 @@ public partial class LightEditorWindow : Window
             catch
             {
             }
-        }
-        if (MROToolkit.Desktop.Services.LightPreviewMode.Enabled)
-        {
-            // 放在 EC 回读之后：预览版必须稳定显示为开，不能被上面的回读覆盖成关。
-            PowerCheck.IsChecked = true;
         }
         // 后端说这台机型没有可用的亮度档（只能开/关）时不显示亮度行，避免给一个不起作用的滑块。
         if (_keyboard && MROToolkit.Desktop.Services.WpfBackend.EcKbdBrightnessHidden)
@@ -374,6 +398,7 @@ public partial class LightEditorWindow : Window
             rootElement.VerticalAlignment = VerticalAlignment.Top;
         }
         TitleText.Visibility = Visibility.Collapsed;
+        TopLapRgbButton.Visibility = Visibility.Collapsed;
         HintText.Visibility = Visibility.Collapsed;
         PowerRow.Visibility = Visibility.Collapsed;
         EditorFooter.Visibility = Visibility.Collapsed;
@@ -385,6 +410,7 @@ public partial class LightEditorWindow : Window
         PlaceInlineRow(EffectRow, 0, 0);
         PlaceInlineRow(SpeedRow, 0, 1);
         PlaceInlineRow(BrightnessRow, 0, 2);
+        PlaceInlineRow(_directionRow, 0, 3);
         Border divider = new()
         {
             Width = 1,
@@ -407,7 +433,7 @@ public partial class LightEditorWindow : Window
         EditorRows.Children.Add(colors);
         KeyboardExtraRow.Children.Remove(PerKeyPanel);
         PerKeyPanel.Visibility = Visibility.Collapsed;
-        PlaceInlineRow(PerKeyPanel, 0, 3);
+        PlaceInlineRow(PerKeyPanel, 0, 4);
         EditorRows.Children.Add(PerKeyPanel);
         ColorLabel.Visibility = Visibility.Collapsed;
         if (_keyboard && !_whiteBacklightOnly && !_wmiWhite)
@@ -518,6 +544,7 @@ public partial class LightEditorWindow : Window
         bool brightnessEnabled = on || (_keyboard && (_wujieWhite || _wmiWhite || _whiteBacklightOnly));
         LightSlider.IsEnabled = brightnessEnabled;
         SpeedSlider.IsEnabled = on;
+        _directionRow.IsEnabled = on;
         EffectRow.IsEnabled = on;
         ColorRow.IsEnabled = on;
         MixRow.IsEnabled = on;
@@ -527,6 +554,7 @@ public partial class LightEditorWindow : Window
         EffectRow.Opacity = dim;
         BrightnessRow.Opacity = brightnessEnabled ? 1.0 : 0.45;
         SpeedRow.Opacity = dim;
+        _directionRow.Opacity = dim;
         ColorRow.Opacity = dim;
         MixRow.Opacity = dim;
         KeyboardExtraRow.Opacity = dim;
@@ -617,6 +645,8 @@ public partial class LightEditorWindow : Window
 
     private void RefreshColorUi()
     {
+        _directionRow.Visibility = LightingCatalog.SupportsDirection(_topic, SelectedEffect)
+            ? Visibility.Visible : Visibility.Collapsed;
         if (_whiteBacklightOnly)
         {
             // 白色背光只有开/关 + 2 档亮度，没有任何 RGB 颜色/效果行
@@ -1049,6 +1079,9 @@ public partial class LightEditorWindow : Window
             LightChannelSettings next = _settings with
             {
                 Effect = effect,
+                Direction = LightingCatalog.SupportsDirection(_topic, effect)
+                    ? (_directionCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "None"
+                    : _settings.Direction,
                 Light = _wmiWhite
                     ? _light
                     : ((_wujieWhite || _whiteBacklightOnly)
@@ -1237,7 +1270,7 @@ public partial class LightEditorWindow : Window
                     System.Drawing.Color? color = KeyboardFirmwareEffects.IsSingleColorEffect(effect)
                         ? System.Drawing.Color.FromArgb(_colorArgb)
                         : null;
-                    ok = await service.SetLightEffect(_topic, effect, _light, _speed, "None", color);
+                    ok = await service.SetLightEffect(_topic, effect, _light, _speed, _settings.Direction, color);
                 }
             }
             else

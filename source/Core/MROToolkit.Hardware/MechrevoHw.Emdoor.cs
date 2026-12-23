@@ -128,9 +128,10 @@ public partial class MechrevoHw
                     Volatile.Write(ref _emdoorSnapshot, snapshot);
                     long taken = snapshot.TakenAt;
                     int visual = snapshot.HasPerformanceMode ? FirmwareToVisualMode((int)snapshot.PerformanceMode) : -1;
-                    if (visual >= 0)
+                    // 快照与切档并发时，切档前采到的档位不能覆盖切档后已确认的值。
+                    if (visual >= 0 && snapshot.ModeSampledAt >= _emdoorModeConfirmedAt)
                     {
-                        _emdoorModeConfirmedAt = taken;
+                        _emdoorModeConfirmedAt = snapshot.ModeSampledAt;
                         operating = visual == 0 ? 1 : 2;
                         if (OperatingMode >= 0 && OperatingMode != operating)
                         {

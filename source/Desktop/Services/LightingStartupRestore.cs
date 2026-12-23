@@ -83,24 +83,6 @@ internal static class LightingStartupRestore
                 Logger.WriteError("[light-restore] 离电自动关灯生效中 ⇒ 本次不点亮（保持熄灭）");
                 return;
             }
-            bool hidKeyboard = KeyboardChannelPolicy.IsHidKeyboard(hw);
-            if (hidKeyboard)
-            {
-                // 设备一就绪就重放，不再固定干等 5 秒：每 200ms 试一次连接，最多 5 秒兜底。
-                for (int attempt = 0; attempt < 25; attempt++)
-                {
-                    if (WpfBackend.TryEnsureHidKeyboardReady())
-                    {
-                        break;
-                    }
-                    await Task.Delay(200).ConfigureAwait(false);
-                }
-            }
-            else
-            {
-                // EC 单区只需等灯控初始化。
-                await Task.Delay(3000).ConfigureAwait(false);
-            }
             await RestoreKeyboardAsync(hw).ConfigureAwait(false);
             if (WpfBackend.IsLightingTemporarilySuspended || IsLightOffOnBatteryNow()) return;
             if (!await WaitForGcuLightbarReadyAsync(hw).ConfigureAwait(false))
@@ -191,6 +173,34 @@ internal static class LightingStartupRestore
 
     internal static async Task RestoreKeyboardAsync(MechrevoHw hw)
     {
+        if (MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected)
+        {
+            // TopLapRGB 接管键盘灯时由它负责恢复灯效，这里不再下发原生键盘电源/帧。
+            Logger.WriteLine("[light-restore] 键盘：TopLapRGB 接管中 ⇒ 跳过 MRT 原生键盘恢复");
+            return;
+        }
+        if (KeyboardChannelPolicy.IsHidKeyboard(hw))
+        {
+            // 设备一就绪就重放，不再固定干等 5 秒：每 200ms 试一次连接，最多 5 秒兜底。
+            for (int attempt = 0; attempt < 25; attempt++)
+            {
+                if (WpfBackend.TryEnsureHidKeyboardReady())
+                {
+                    break;
+                }
+                await Task.Delay(200).ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            // EC 单区只需等灯控初始化。
+            await Task.Delay(3000).ConfigureAwait(false);
+        }
+        if (MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected)
+        {
+            Logger.WriteLine("[light-restore] 键盘：等待期间已切换到 TopLapRGB ⇒ 跳过原生键盘恢复");
+            return;
+        }
         if (!LightingSettingsStore.TryLoad(KeyboardTopic, out LightChannelSettings saved))
         {
             Logger.WriteLine("[light-restore] 键盘：本机没有保存过键盘灯设置 ⇒ 不覆盖固件状态");

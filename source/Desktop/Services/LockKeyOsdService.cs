@@ -19,7 +19,6 @@ internal static class LockKeyOsdService
     private static bool _started;
     private static bool _caps;
     private static bool _num;
-    private static bool _scroll;
 
     internal static void Start()
     {
@@ -31,7 +30,6 @@ internal static class LockKeyOsdService
         {
             _caps = MROToolkit.Helpers.NativeLockKey.IsCapsLockOn();
             _num = MROToolkit.Helpers.NativeLockKey.IsNumLockOn();
-            _scroll = MROToolkit.Helpers.NativeLockKey.IsScrollLockOn();
             _timer = new Timer(_ => Poll(), null, 200, 200);
             Logger.WriteLine("[osd] 大小写/小键盘锁定监听已启动");
         }
@@ -47,13 +45,10 @@ internal static class LockKeyOsdService
         {
             bool caps = MROToolkit.Helpers.NativeLockKey.IsCapsLockOn();
             bool num = MROToolkit.Helpers.NativeLockKey.IsNumLockOn();
-            bool scroll = MROToolkit.Helpers.NativeLockKey.IsScrollLockOn();
             bool capsChanged = caps != _caps;
             bool numChanged = num != _num;
-            bool scrollChanged = scroll != _scroll;
             _caps = caps;
             _num = num;
-            _scroll = scroll;
             if (capsChanged)
             {
                 Show("capslock", caps);
@@ -64,12 +59,7 @@ internal static class LockKeyOsdService
                 Show("numpad", num);
                 Changed?.Invoke("numpad", num);
             }
-            if (scrollChanged)
-            {
-                // Fn+SCRLK：暂时只显示 ScrollLock OSD，不做九键映射、不切 NumLock。
-                Show("numpad", scroll);
-                Changed?.Invoke("numpad", scroll);
-            }
+            // ScrollLock 仅供 NUC 数字层映射使用，不代表 NumLock 状态。
         }
         catch
         {

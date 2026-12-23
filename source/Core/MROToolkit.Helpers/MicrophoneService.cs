@@ -68,13 +68,13 @@ internal static class MicrophoneService
                 return;
             }
             _lastHotkeyTick = now;
-            if (AudioEndpointMic.TryGetMute(out bool muted))
+            if (AudioEndpointMic.TryGetMute(out bool muted, force: true))
             {
                 SetMutedCore(!muted, "hotkey");
             }
             else
             {
-                Logger.WriteLine("[mic] hotkey skipped: 默认录音端点不可用");
+                Logger.WriteError("[mic] hotkey skipped: " + AudioEndpointMic.LastNote);
             }
         }
     }

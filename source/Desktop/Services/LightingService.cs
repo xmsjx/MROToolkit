@@ -730,7 +730,7 @@ internal sealed class LightingService : ILightingService
                 ? Color.FromArgb(intent.ColorArgb)
                 : null;
             bool ok = await service.SetLightEffect(intent.Topic, intent.Effect, intent.Light,
-                intent.Speed, "None", color, true).ConfigureAwait(false);
+                intent.Speed, LightingSettingsStore.Load(intent.Topic, intent.Effect).Direction, color, true).ConfigureAwait(false);
             return ok ? ServiceResult.Success(WpfStrings.SentSuffix) : ServiceResult.Fail(WpfStrings.ApplyFailedSuffix);
         }
         catch (Exception ex)
@@ -832,11 +832,23 @@ internal sealed class LightingService : ILightingService
         if (topic == LightingTopics.Keyboard && _backend.Hw is { IsIp3Mold: true } ip3)
             return ip3.Ip3BacklightAvailable;
 
-        if (LightPreviewMode.Enabled)
+        if (_backend.Hw?.IsTongfangFamily == true)
         {
-            // 预览版：所有灯光通道都按可用显示，便于在没有灯带/LOGO 的机器上截图。
-            return true;
+            if (topic == LightingTopics.Keyboard && EcKeyboardLight.ForcedKindName != "auto")
+                return true;
+            string? visibilityKey = topic switch
+            {
+                LightingTopics.Lightbar => "light_strip_ui",
+                LightingTopics.Logo => "light_logo_ui",
+                _ => null
+            };
+            string? visibility = visibilityKey == null ? null : AppConfig.GetString(visibilityKey);
+            if (string.Equals(visibility, "hide", StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.Equals(visibility, "show", StringComparison.OrdinalIgnoreCase)) return true;
+            if (topic == LightingTopics.Logo && IteLightingLocal.LogoChannelOverride is 1 or 2)
+                return true;
         }
+
         FeatureId? feature = FeatureForLightTopic(topic);
         if (feature == null)
         {
@@ -930,8 +942,6 @@ internal sealed class LightingService : ILightingService
     {
         try
         {
-            if (LightPreviewMode.Enabled)
-                return ServiceResult.Success(on ? WpfStrings.LightSavedApplied : WpfStrings.LightPowerOff);
             string detail;
             bool ok = topic == LightingTopics.Logo
                 ? TryApplyLocalLogo(route, effect, on, light, speed, colorArgb, out detail)

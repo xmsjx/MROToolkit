@@ -121,12 +121,6 @@ internal static class StartupRecoveryService
             WujieFanCurveAutoApply.Schedule();
         });
 
-        Try("EcFanCurveAutoApply.Schedule", () =>
-        {
-            // 同方 EC 模式的自定义档曲线：EC 风扇表重启会回固件默认，这里补一次重写（内部判 EC 模式/自定义档/开关）。
-            EcFanCurveAutoApply.Schedule();
-        });
-
         Try("DisplayToggleRestore.RunOnceAsync", () =>
         {
             // 分区控光 / LCD Overdrive 没有回读通道（苍龙 GCU 连该字段都不回），

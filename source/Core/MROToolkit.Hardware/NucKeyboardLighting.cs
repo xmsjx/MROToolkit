@@ -10,6 +10,11 @@ namespace MROToolkit.Hardware;
 /// </summary>
 internal static class NucKeyboardLighting
 {
+    internal static bool IsX15BrightnessCycleCode(int code) => code == 185;
+
+    internal static int NextX15BrightnessPercent(int current) =>
+        current >= 100 ? 0 : (Math.Clamp(current, 0, 100) / 25 + 1) * 25;
+
     private const int AddressSupportByte2 = 1894; // 0x766
     private const int AddressBacklightWhite = 1932; // 0x78C
     private const int AddressTriggerByte = 1895; // 0x767

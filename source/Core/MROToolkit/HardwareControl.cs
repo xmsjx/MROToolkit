@@ -170,8 +170,6 @@ public static class HardwareControl
 
 	/// <summary>：上一次读到的厂商功能号 22 原始值（ -1 = 没试/不适用 · 0 = 可读但无效 · &gt;0 = 有效；诊断用）。</summary>
 	private static int _cpuTempLastFunc22Celsius = -1;
-	private static int _cpuTempVendorWatchValue = -1;
-	private static long _cpuTempVendorWatchSinceTick;
 
 	/// <summary>
 	///  （当前设备实测：调「节电」后真实温度降了、显示没变）：LHM 是否在刷新的判定状态
@@ -559,8 +557,8 @@ public static class HardwareControl
 	/// <summary> 采样泵重入保护（ 1 = 本轮回调在跑 ）。</summary>
 	private static int _localSamplingPumpInFlight;
 
-	// （JIGUANG 待机亮屏 0xc0000005）：泵回调卡在原生调用时 finally 永不执行 ⇒ 永久静默；
-	// 记开始时刻，超过 15s 判卡死并强制放闸（旧线程可能仍阻塞，但至少泵能活过来并留证据）。
+	// 泵回调卡在原生调用时 finally 永不执行 ⇒ 永久静默；
+	// 记开始时刻，超过 15s 判卡死并停泵；时钟排除睡眠时长，避免唤醒时误判。
 	private static long _localSamplingPumpStartedTick;
 
 	// （实机日志）：卡死一次后若继续重试，会不断产生新的 NVML 阻塞线程，最终仍 0xc0000005；
@@ -842,6 +840,18 @@ public static class HardwareControl
 		Logger.WriteLine("[pump] 显示器关闭 ⇒ 暂停本地采样泵（避免 GPU 进 D3/驱动重置期原生调用）");
 	}
 
+	/// <summary>
+	/// 系统从睡眠/休眠恢复：把在途采样泵回调的起始时间重置为当前时刻，
+	/// 睡眠时长不再计入 15 s 卡死判定，避免唤醒瞬间误隔离 NVML 并停用采样泵。
+	/// </summary>
+	internal static void NoteSystemResume()
+	{
+		if (Interlocked.Read(in _localSamplingPumpStartedTick) != 0L)
+		{
+			Interlocked.Exchange(ref _localSamplingPumpStartedTick, UnbiasedTime.NowMs());
+		}
+	}
+
 	/// <summary>：显示器打开 ⇒ 延迟 15s 再重建采样泵（给 GPU/驱动重初始化留窗口）。</summary>
 	internal static void ResumeLocalSamplingAfterDisplayOn()
 	{
@@ -897,22 +907,29 @@ public static class HardwareControl
 			// （JIGUANG 待机亮屏 0xc0000005）：回调卡在原生调用里时 finally 不会执行，
 			// 原样 return 会让泵永久静默。15s 还没回来 ⇒ 判定卡死，强制放闸重试并留一行证据。
 			long stuckSince = Interlocked.Read(in _localSamplingPumpStartedTick);
-			if (stuckSince != 0L && Environment.TickCount64 - stuckSince > 15000L)
+			if (stuckSince != 0L && UnbiasedTime.NowMs() - stuckSince > 15000L)
 			{
 				// 实机日志（21:09:52 起反复触发）证明：只放闸重试会让新回调继续卡进 NVML，
-				// 最终仍在 21:12 以 0xc0000005 终止。⇒ 首次卡死就隔离 NVML + 停泵，不再产生新原生调用。
+				// 最终仍在 21:12 以 0xc0000005 终止。⇒ 首次卡死就停泵，不再产生新原生调用。
 				Interlocked.Exchange(ref _localSamplingPumpInFlight, 0);
 				Interlocked.Exchange(ref _localSamplingPumpStartedTick, 0L);
 				Interlocked.Exchange(ref _localSamplingPumpQuarantined, 1);
 				System.Threading.Timer stuckPump = _localSamplingPump;
 				stuckPump?.Change(Timeout.Infinite, Timeout.Infinite);
-				Logger.WriteError("[pump] 采样泵回调超过 15 s 未返回 ⇒ 判定原生调用卡死；已隔离 NVML 并停用采样泵（本进程不再重试）");
-				NvmlHelper.QuarantineAfterNativeHang("采样泵回调卡死（>15s 未返回）");
+				// 无 NVIDIA 的机型 NVML 本来就没启用，隔离它没有意义，日志也不能写成隔离了 NVML。
+				bool nvmlApplies = !NvmlHelper.NotApplicable;
+				if (nvmlApplies)
+				{
+					NvmlHelper.QuarantineAfterNativeHang("采样泵回调卡死（>15s 未返回）");
+				}
+				Logger.WriteError("[pump] 采样泵回调超过 15 s 未返回 ⇒ 判定原生调用卡死；"
+					+ (nvmlApplies ? "已隔离 NVML，并" : "本机未启用 NVML，")
+					+ "停用采样泵（本进程不再重试）");
 				return;
 			}
 			return; //  上一轮还没跑完 ⇒ 本轮直接跳过（ 不堆积）
 		}
-		Interlocked.Exchange(ref _localSamplingPumpStartedTick, Environment.TickCount64);
+		Interlocked.Exchange(ref _localSamplingPumpStartedTick, UnbiasedTime.NowMs());
 		try
 		{
 			if (!Volatile.Read(in _localMonitoringEnabled))
@@ -1087,54 +1104,20 @@ public static class HardwareControl
 				vendorCelsius = hw.ReadFreshGcuCpuTemperature(CpuTempFreshAge);
 		}
 		Interlocked.Exchange(ref _cpuTempLastFunc22Celsius, func22Raw);
-		int acpi = ThermalZone.Sample();
+		// 热区查询后台单发：本轮不等待（waitMs=0），直接取上一次完成的结果，避免在 lhmLock 内阻塞。
+		int acpi = ThermalZone.Sample(waitMs: 0);
 		Volatile.Write(ref _thermalZoneCelsius, acpi);
 		//  ④ 交叉校验 + 「LHM 是否在刷新」判定（ 当前设备方向：先用日志证明、再决定换不换源 ）
 		NoteCpuTempCrossCheck(lhmCelsius, acpi);
 		bool lhmSuspect = NoteCpuTempLhmRefreshWatch(lhmCelsius, acpi, lhmSensor);
-		//  ⑤ 取源优先级：厂商(func22/GCU) ＞ LHM Tctl/Tdie ＞ LHM Package ＞ ACPI ＞ LHM 其余
-		//    LHM 被判「未刷新」时：改用 ACPI 主源、LHM 次源（ 依据 = 上面已经用日志证明"ACPI 在变" ）
+		//  ⑤ 取源优先级：LHM（能读到就优先：AMD Tctl/Tdie、Intel Package）＞ 厂商(func22/GCU) ＞ ACPI 热区
+		//    LHM 被判「未刷新」时：退回厂商，没有厂商值再用 ACPI 热区（ 依据 = 上面已经用日志证明"ACPI 在变" ）
 		//    整个选择过程不修改任何数值（不做偏移/补偿）
 		int celsius = 0;
 		string source = "";
-		// NUC/UMI 的 GCU 厂商温度可能长期停在一个值（风扇却按真实温度转），
-		// 这两类机型改为 LHM 优先；其它机型仍保持厂商优先。
-		// 无界 APU / 耀世的 GCU 厂商温度可能长期停在固定值；优先 LHM。
-		// 同方 GCU 的部分 Intel 机型会把“另一个温度点”当 CPU 温度上报，
-		// 与 LHM Package 长期相差 10℃ 以上（本次 GM6AQ7C：厂商 61℃ / LHM 39℃）。
-		// 这种明显分叉时以 LHM 为准，避免主界面显示错误温度。
-		bool vendorDivergesFromLhm = !lhmSuspect
-			&& vendorCelsius > 0
-			&& lhmCelsius > 0
-			&& vendorCelsius - lhmCelsius >= 10
-			&& MROToolkit.Hardware.CpuVendor.IsIntel
-			&& hw.IsTongfangFamily;
-		// 厂商温度长期卡在同一个值、而 LHM 在变化 ⇒ 厂商源已失效，改跟 LHM。
-		// 当前设备实测：厂商恒 81℃，LHM Tctl/Tdie 在 45~85℃ 正常变化。
-		long vendorNow = Environment.TickCount64;
-		bool vendorStuck = false;
-		if (vendorCelsius > 0 && lhmCelsius > 0)
-		{
-			if (vendorCelsius == _cpuTempVendorWatchValue)
-			{
-				if (_cpuTempVendorWatchSinceTick != 0L
-					&& vendorNow - _cpuTempVendorWatchSinceTick >= 10000L
-					&& Math.Abs(lhmCelsius - vendorCelsius) >= 3)
-				{
-					vendorStuck = true;
-				}
-			}
-			else
-			{
-				_cpuTempVendorWatchValue = vendorCelsius;
-				_cpuTempVendorWatchSinceTick = vendorNow;
-			}
-		}
-		bool hasAmdJunctionTemperature = hw.IsTongfangFamily && CpuVendor.IsAmd
-			&& lhmTier == LhmMonitor.CpuTemperatureTier.TctlTdie;
-		bool preferLhmCpu = ((hw.IsNucUmiFamily || hw.WujieSmuApu || hw.IsYaoshiMachine || hasAmdJunctionTemperature)
-			|| vendorDivergesFromLhm || vendorStuck)
-			&& !lhmSuspect && lhmCelsius > 0;
+		// LHM 的 CPU 温度经 PawnIO 读硬件（AMD 为 Tctl/Tdie，Intel 为 Package）：
+		// 能读到就优先用 LHM，读不到（如未装 PawnIO）才退回厂商值与 ACPI 热区。
+		bool preferLhmCpu = !lhmSuspect && lhmCelsius > 0;
 		if (preferLhmCpu)
 		{
 			celsius = lhmCelsius;
@@ -1366,12 +1349,18 @@ public static class HardwareControl
 		{
 			_cpuTempLhmWatchValue = lhmCelsius;
 			_cpuTempLhmWatchSinceTick = now;
-			_cpuTempLhmWatchAcpi = acpi;
+			_cpuTempLhmWatchAcpi = acpi > 0 ? acpi : -1;
 			if (Interlocked.Exchange(ref _cpuTempLhmSuspect, 0) == 1)
 			{
 				Logger.WriteError($"[cpu-temp] ⭐ LHM 值已恢复变化（={lhmCelsius}℃）⇒ 解除「LHM 未刷新」判定，恢复 **LHM 主源** ✅");
 			}
 			return false;
+		}
+		if (_cpuTempLhmWatchAcpi <= 0 && acpi > 0)
+		{
+			// 首轮可能还没取到 ACPI 热区值（后台查询是异步的）：拿到第一个有效值才建立基线并重新起算观察窗。
+			_cpuTempLhmWatchAcpi = acpi;
+			_cpuTempLhmWatchSinceTick = now;
 		}
 		long unchangedMs = now - _cpuTempLhmWatchSinceTick;
 		if (unchangedMs >= CpuTempLhmWatchMinUnchangedMs
@@ -2300,7 +2289,10 @@ public static class HardwareControl
 		// 由 Overlay 的 1000ms Timer 驱动（每次 Tick 都经 ReadSensorsOverlay → SampleLocalPower）。
 		TryStep(delegate
 		{
+			// 采样器等待新基线或读取失败时清空旧值，避免切换来源后沿用历史频率；
+			// 只有本轮真的拿到采样值才算已有实时值，否则让 LHM/厂商回退接管。
 			cpuFreqLiveThisRound = false;
+			cpuFrequency = 0;
 			int? perfFreq = cpuFreqSampler?.Sample();
 			if (perfFreq.HasValue)
 			{

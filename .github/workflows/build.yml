@@ -71,27 +71,44 @@ jobs:
           $stage = "ci-out/update"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           $files = @(
-            "MROToolkit.exe",
-            "MROToolkit.dll",
-            "MROToolkit.deps.json",
-            "MROToolkit.runtimeconfig.json",
-            "MROToolkit.Core.dll",
-            "MROToolkit.Contracts.dll",
-            "Language/zh-CN/MROToolkit.resources.dll",
-            "Language/zh-CN/MROToolkit.Core.resources.dll",
-            "Language/en-US/MROToolkit.resources.dll",
-            "Language/en-US/MROToolkit.Core.resources.dll"
+            @{ Src = "MROToolkit.exe"; Dst = "MROToolkit.exe" },
+            @{ Src = "MROToolkit.dll"; Dst = "MROToolkit.dll" },
+            @{ Src = "MROToolkit.deps.json"; Dst = "MROToolkit.deps.json" },
+            @{ Src = "MROToolkit.runtimeconfig.json"; Dst = "MROToolkit.runtimeconfig.json" },
+            @{ Src = "MROToolkit.Core.dll"; Dst = "MROToolkit.Core.dll" },
+            @{ Src = "MROToolkit.Contracts.dll"; Dst = "MROToolkit.Contracts.dll" },
+            @{ Src = "Language/zh-CN/MROToolkit.resources.dll"; Dst = "Language/zh-CN/MROToolkit.resources.dll" },
+            @{ Src = "Language/zh-CN/MROToolkit.Core.resources.dll"; Dst = "Language/zh-CN/MROToolkit.Core.resources.dll" },
+            @{ Src = "Language/en-US/MROToolkit.resources.dll"; Dst = "Language/en-US/MROToolkit.resources.dll" },
+            @{ Src = "Language/en-US/MROToolkit.Core.resources.dll"; Dst = "Language/en-US/MROToolkit.Core.resources.dll" },
+            @{ Src = "TopLapRgb.Core.dll"; Dst = "TopLapRgb/TopLapRgb.Core.dll" },
+            @{ Src = "TopLapRgb.Drivers.Tongfang.dll"; Dst = "TopLapRgb/TopLapRgb.Drivers.Tongfang.dll" },
+            @{ Src = "TopLapRgb.Host.dll"; Dst = "TopLapRgb/TopLapRgb.Host.dll" },
+            @{ Src = "TopLapRgb.Platform.Windows.dll"; Dst = "TopLapRgb/TopLapRgb.Platform.Windows.dll" },
+            @{ Src = "TopLapRgb/devices.json"; Dst = "TopLapRgb/devices.json" },
+            @{ Src = "Microsoft.Web.WebView2.Core.dll"; Dst = "Microsoft.Web.WebView2.Core.dll" },
+            @{ Src = "Microsoft.Web.WebView2.WinForms.dll"; Dst = "Microsoft.Web.WebView2.WinForms.dll" },
+            @{ Src = "Microsoft.Web.WebView2.Wpf.dll"; Dst = "Microsoft.Web.WebView2.Wpf.dll" },
+            @{ Src = "runtimes/win-x64/native/WebView2Loader.dll"; Dst = "runtimes/win-x64/native/WebView2Loader.dll" }
           )
+          $layoutDir = "ci-publish/TopLapRgb/layouts"
+          if (-not (Test-Path $layoutDir)) { throw "publish output missing: TopLapRgb/layouts" }
+          foreach ($layout in Get-ChildItem $layoutDir -Filter *.json) {
+            $rel = "TopLapRgb/layouts/$($layout.Name)"
+            $files += @{ Src = $rel; Dst = $rel }
+          }
           $manifestFiles = @()
-          foreach ($rel in $files) {
-            $src = Join-Path "ci-publish" $rel
-            if (-not (Test-Path $src)) { throw "publish output missing: $rel" }
-            $dst = Join-Path $stage $rel
+          foreach ($item in $files) {
+            $srcRel = $item.Src
+            $dstRel = $item.Dst
+            $src = Join-Path "ci-publish" $srcRel
+            if (-not (Test-Path $src)) { throw "publish output missing: $srcRel" }
+            $dst = Join-Path $stage $dstRel
             New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
             Copy-Item $src $dst -Force
             $hash = (Get-FileHash $src -Algorithm SHA256).Hash.ToLowerInvariant()
             $size = (Get-Item $src).Length
-            $manifestFiles += [ordered]@{ path = $rel.Replace('\','/'); sha256 = $hash; size = $size }
+            $manifestFiles += [ordered]@{ path = $dstRel.Replace('\','/'); sha256 = $hash; size = $size }
           }
 
           $notes = $env:BUILD_NOTES

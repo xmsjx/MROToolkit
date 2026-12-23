@@ -49,6 +49,7 @@ internal static class TopLapRgbHostService
     private static bool _initializing;
     private static int _lifecycleGeneration;
     private static TaskCompletionSource<bool>? _initializationCompletion;
+    private static long _lastBrightnessHotkeyTick;
 
     internal static bool Initialized { get; private set; }
     internal static bool OwnsKeyboard => _device != null;
@@ -56,10 +57,70 @@ internal static class TopLapRgbHostService
         MROToolkit.AppConfig.Get(KeyboardLightingSourceKey, LegacyKeyboardLightingSource) == TopLapRgbKeyboardLightingSource;
     internal static string StatusMessage { get; private set; } = "";
     internal static string? ConsoleUrl => _server?.Url;
+    internal static event Action? StateChanged;
 
-    internal static void PublishAcpiKey(int code)
+    private static void NotifyStateChanged()
     {
+        try { StateChanged?.Invoke(); } catch { }
+    }
+
+    internal static bool PublishAcpiKey(int code, out int brightnessPercent)
+    {
+        brightnessPercent = -1;
+        lock (LifecycleGate)
+        {
+            if (OwnsKeyboard && IsKeyboardLightingTopLapRgbSelected && _server != null
+                && WpfBackend.UsesX15BrightnessCycle(code))
+            {
+                long now = Environment.TickCount64;
+                if (now - _lastBrightnessHotkeyTick < 250)
+                {
+                    if (TryGetConsoleBrightnessPercent(out int currentPercent))
+                    {
+                        brightnessPercent = currentPercent;
+                    }
+                    return true;
+                }
+                _lastBrightnessHotkeyTick = now;
+                try
+                {
+                    var runtime = _server.Runtime;
+                    var state = runtime.GetStateSnapshot();
+                    int current = (int)Math.Round(state.Brightness * 100);
+                    int next = WpfBackend.NextX15BrightnessPercent(current);
+                    state.Brightness = next / 100.0;
+                    runtime.ApplyState(state);
+                    brightnessPercent = next;
+                    Logger.WriteError($"[toplaprgb] ACPI {code} brightness={current}% -> {next}%");
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteError("[toplaprgb] ACPI brightness failed: " + ex.Message);
+                }
+                return true;
+            }
+        }
         try { AcpiKeys.Publish(code); } catch { }
+        return OwnsKeyboard && IsKeyboardLightingTopLapRgbSelected
+            && (code is 177 or 178 or 185 or 193 || code is >= 59 and <= 63);
+    }
+
+    /// <summary>读取 TopLapRGB 运行时当前亮度百分比（供亮度热键 OSD 显示）。</summary>
+    internal static bool TryGetConsoleBrightnessPercent(out int percent)
+    {
+        percent = -1;
+        TopLapRgbServer? server = _server;
+        if (server == null) return false;
+        try
+        {
+            double brightness = Math.Clamp(server.Runtime.GetStateSnapshot().Brightness, 0.0, 1.0);
+            percent = (int)Math.Round(brightness * 100);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     internal static async Task InitializeAsync(CancellationToken token = default)
@@ -150,8 +211,10 @@ internal static class TopLapRgbHostService
             }
             // 探测前先停旧灯效帧流并等待在途帧写完，避免握手 GetFeature 被旧流抢读。
             Thread.Sleep(LegacyLightingQuiesceMs);
+            // 每次初始化独立枚举 ITE 并验证握手，不使用原生键盘类型缓存决定接管能力。
             driver = new TongfangDriverEntry(msg => Logger.WriteLine("[toplaprgb] " + msg));
-            if (driver.TryOpen(layout, out device, out string detail))
+            string detail = "";
+            if (driver.TryOpen(layout, out device, out detail))
             {
                 state.HwCap = device?.Firmware?.Capabilities.Led ?? HwCapability.PerKey;
             }
@@ -280,6 +343,8 @@ internal static class TopLapRgbHostService
                 }
             }
             if (!started) return;
+            if (OwnsKeyboard) SuspendLegacyHidKeyboard();
+            NotifyStateChanged();
             Logger.WriteLine("[toplaprgb] 宿主已挂载：" + DescribeStatus());
             if (!string.IsNullOrEmpty(leaseWarning))
             {
@@ -341,6 +406,18 @@ internal static class TopLapRgbHostService
         return true;
     }
 
+    internal static async Task<bool> OpenFromKeyboardEditorAsync(Window owner)
+    {
+        if (!await Task.Run(SwitchToTopLapRgbAsync))
+        {
+            MessageBox.Show(owner, MROToolkit.Desktop.Resources.WpfStrings.KeyboardLightingSwitchToTopLapRgbFailed
+                + " " + StatusMessage, "TopLapRGB", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        OpenConsole(owner);
+        return true;
+    }
+
     internal static void OpenConsole(Window? owner = null)
     {
         if (!Initialized || _server == null)
@@ -384,6 +461,7 @@ internal static class TopLapRgbHostService
         {
             if (_lifecycleGeneration == generation) _hotkeys = null;
         }
+        NotifyStateChanged();
         Logger.WriteLine("[toplaprgb] 宿主已停止并交还固件");
     }
 
@@ -403,8 +481,10 @@ internal static class TopLapRgbHostService
                 return false;
             }
             MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = true;
+            SuspendLegacyHidKeyboard();
             MROToolkit.AppConfig.Set(KeyboardLightingSourceKey, TopLapRgbKeyboardLightingSource);
             MROToolkit.AppConfig.Flush();
+            NotifyStateChanged();
             return true;
         }
         catch (Exception ex)
@@ -443,6 +523,9 @@ internal static class TopLapRgbHostService
         }
         MROToolkit.AppConfig.Set(KeyboardLightingSourceKey, LegacyKeyboardLightingSource);
         MROToolkit.AppConfig.Flush();
+        try { MROToolkit.Desktop.Services.WpfBackend.rgb?.ResumeAfterTopLapRgb(); }
+        catch (Exception ex) { Logger.WriteError("[toplaprgb] 恢复 MRT HID 键盘失败：" + ex.GetType().Name + " " + ex.Message); }
+        NotifyStateChanged();
         return true;
     }
 
@@ -453,6 +536,7 @@ internal static class TopLapRgbHostService
         MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = false;
         MROToolkit.AppConfig.Set(KeyboardLightingSourceKey, LegacyKeyboardLightingSource);
         MROToolkit.AppConfig.Flush();
+        NotifyStateChanged();
     }
 
     private static void CleanupPartial()
@@ -541,7 +625,33 @@ internal static class TopLapRgbHostService
 
     private static void OnSoftwareOutputChanged(bool active)
     {
-        try { MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = active; } catch { }
+        try
+        {
+            if (active)
+            {
+                MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = true;
+                return;
+            }
+            // TopLapRGB 仍持有键盘灯或初始化期间，MRT 旧 HID 通道保持屏蔽；
+            // 只有切回 MRT 原生（Shutdown 置回 false）之后才恢复。
+            if (!Initialized && !_initializing && !IsKeyboardLightingTopLapRgbSelected)
+                MROToolkit.Hardware.LegacyLightingGate.DisableLegacyKeyboardRendering = false;
+        }
+        catch
+        {
+        }
+    }
+
+    private static void SuspendLegacyHidKeyboard()
+    {
+        try
+        {
+            MROToolkit.Desktop.Services.WpfBackend.rgb?.SuspendForTopLapRgb();
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteError("[toplaprgb] 停止 MRT HID 键盘失败：" + ex.GetType().Name + " " + ex.Message);
+        }
     }
 
     private static void InstallCrashHooks()

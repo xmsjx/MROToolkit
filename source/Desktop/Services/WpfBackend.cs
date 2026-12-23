@@ -174,7 +174,6 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     {
         if (mode == 3)
         {
-            NucPerformanceMode.ClearExtremeMarker();
             return TongfangEcControl.TryApplyMode(3, out detail,
                 includeVendorLighting: false, assumeFirmwareCustomSlot: true);
         }
@@ -198,6 +197,9 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
 
     /// <summary>清掉 NUC 极致狂暴的本地标记（回读不一致时用）。</summary>
     internal static void NucClearExtremeMarker() => NucPerformanceMode.ClearExtremeMarker();
+
+    internal static bool NucLocalModeWriteRecent(int maximumAgeMs, out int mode) =>
+        NucPerformanceMode.TryGetRecentLocalVisualMode(maximumAgeMs, out mode);
 
     //  同方 EC 通道（无 GCU 时由本地 EC 接管；界面层只经这里问）
 
@@ -713,6 +715,8 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     {
         get
         {
+            if (IsTongfangFamily && IteLightingLocal.LogoChannelOverride is 1 or 2)
+                return IteLightingLocal.LogoChannelOverride == 2;
             MechrevoHw? hw = Hw;
             return hw != null && FeatureGate.Get(FeatureId.LogoLight, hw).Channel == BackendChannel.Ec;
         }
@@ -786,6 +790,11 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     {
         try
         {
+            if (TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected)
+            {
+                Logger.WriteLine("[light-restore] 键盘灯效来源=TopLapRGB ⇒ 跳过 MRT HID 重放");
+                return false;
+            }
             // 开机重放要能真的发帧 ⇒ 用 EnsurePerKeyRgb（顺带补一次连接），不是只读的 Rgb 快照。
             KeyboardRgb? kb = EnsurePerKeyRgb();
             if (kb is not { IsConnected: true })
@@ -1108,9 +1117,6 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     /// <summary>GCU 变体标识。</summary>
     internal static string GcuVariant => SupportsGcuControlMode ? GcuIdentity.Variant : string.Empty;
 
-    /// <summary>NUC 风扇表恢复默认。</summary>
-    internal static bool NucFanRestoreDefault(out string detail) => NucFanTable.TryRestoreDefault(out detail);
-
     /// <summary>读 NUC Fn 锁状态。</summary>
     internal static bool ReadTongfangFnLock(out bool on) => TongfangEcQuickSwitches.TryReadFnLock(out on);
 
@@ -1144,6 +1150,9 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
 
     /// <summary>NUC 单区键盘判定。</summary>
     internal static bool IsNucSingleZoneKeyboard() => NucKeyboardLighting.IsSingleZone();
+    internal static bool UsesX15BrightnessCycle(int code) =>
+        HwOrProgram?.IsNucX15Family == true && NucKeyboardLighting.IsX15BrightnessCycleCode(code);
+    internal static int NextX15BrightnessPercent(int current) => NucKeyboardLighting.NextX15BrightnessPercent(current);
 
     /// <summary>停止无界 EC 风扇自定义档。</summary>
     internal static void StopWujieFanActive(string reason) => WujieFanEcController.StopActive(reason);
@@ -1265,6 +1274,7 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     {
         try
         {
+            if (TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected) return false;
             KeyboardRgb? kb = rgb;
             return kb != null && kb.ReconnectForResumeReplay();
         }
@@ -1474,7 +1484,6 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
         {
             if (visualMode == 3)
             {
-                NucPerformanceMode.ClearExtremeMarker();
                 return TongfangEcControl.TryApplyMode(3, out detail,
                     includeVendorLighting: false, assumeFirmwareCustomSlot: true);
             }
@@ -1515,10 +1524,6 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
 
     internal static bool TryReadTurboPl4(out byte raw) => NucPerformanceMode.TryReadTurboPl4(out raw);
 
-    /// <summary>自定义功耗前先落模式字节；实现在硬件层。</summary>
-    internal static bool TrySetCustomModeGate()
-        => MROToolkit.Hardware.TongfangEcControl.TrySetCustomModeGate();
-
     internal static List<(string Guid, string Name)> WinPowerPlanPlans() => WinPowerPlan.GetPlans();
     internal static string CpuBoostModeName(int index) =>
         (uint)index < (uint)WinPowerPlan.BoostModes.Length ? WinPowerPlan.BoostModes[index].Name : index.ToString();
@@ -1532,6 +1537,8 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
     /// <remarks>能力位/EC 会把单键 HID 键盘报成单区；真枚举到逐键接口时不能再按单区处理。</remarks>
     internal static bool IsSingleZoneRgbKeyboard()
     {
+        string forcedKind = EcKeyboardLight.ForcedKindName;
+        if (forcedKind != "auto") return forcedKind == "single";
         MechrevoHw? hw = Hw;
         if (hw == null || !KeyboardFirmwareEffects.IsSingleZoneRgb(hw.Capabilities.KeyboardType))
         {
@@ -1539,6 +1546,8 @@ internal static bool XingyaoSetKeyboardSleepTimeout(bool alwaysOn, out string de
         }
         return !KeyboardRgb.HasPerKeyHidDevice();
     }
+
+    internal static string KeyboardKindOverride => EcKeyboardLight.ForcedKindName;
 
     /// <summary>UMI/NUC 灯带走本地 ACPI 通道（与 GCU 服务通道不同）。</summary>
     internal static bool NucLightbarSetPower(bool on) => UmiLightbar.SetPower(on);

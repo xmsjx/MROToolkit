@@ -17,6 +17,33 @@ internal static class TongfangEcControl
     private static long _lastSelfWriteTicks;
     private static int _lastReadVisual = -1;
     private static int _selfCustomMode;
+    internal static readonly object ModeWriteGate = new();
+    private static long _modeStateVersion;
+    /// <summary>软件自定义态的保护时间窗（ms）：窗内不做硬件回读覆盖，超时后允许固件回读接管。</summary>
+    internal const int SoftwareCustomGraceMs = 60000;
+
+    internal static void CancelPendingModeCleanup() => _modeStateVersion++;
+
+    /// <summary>
+    /// 30 系 EC 自定义档由软件维护；非纯软件记忆的机型只在保护时间窗内优先按自定义处理，
+    /// 超过时间窗后交给硬件回读同步外部切档。
+    /// </summary>
+    internal static bool IsSoftwareCustomActive(MechrevoHw hw)
+    {
+        if (!Enabled || !hw.IsTongfangFamily || hw.IsGcuConnected
+            || hw.DgpuGeneration != MROToolkit.Gpu.DgpuGenerationKind.Gen30)
+        {
+            return false;
+        }
+        if (hw.UsesNucPerformanceMode)
+        {
+            return NucPerformanceMode.SoftwareCustomActive
+                && NucPerformanceMode.TryGetRecentLocalVisualMode(SoftwareCustomGraceMs, out int visualMode)
+                && visualMode == 3;
+        }
+        return Volatile.Read(ref _selfCustomMode) != 0
+            && (PlSwitch("customByMemory") || SelfWroteRecently(SoftwareCustomGraceMs));
+    }
 
     /// <summary>当前功耗槽是否等于声明里某一档的取值（用于区分同一档位字节下的标准/节能）。</summary>
     private static bool TierSlotsMatch(string key)
@@ -399,6 +426,14 @@ internal static class TongfangEcControl
     /// <summary>GCU 未接管时直接从 EC 读当前模式：狂暴=1963 bit4；静音=1873=0xA0；其余平衡。</summary>
     internal static bool TryReadVisualMode(out int visualMode)
     {
+        lock (ModeWriteGate)
+        {
+            return TryReadVisualModeCore(out visualMode);
+        }
+    }
+
+    private static bool TryReadVisualModeCore(out int visualMode)
+    {
         visualMode = -1;
         if (!Enabled)
         {
@@ -407,6 +442,13 @@ internal static class TongfangEcControl
         if (TongfangEcLegacyPerformanceMode.InUse)
         {
             return TongfangEcLegacyPerformanceMode.TryRead(out visualMode);
+        }
+        // 软件自定义态在时间窗内直接按自定义显示（30 系 EC 没有固件自定义槽，瞬时回读会把它拉回内置档）；
+        // 超过时间窗后改由硬件回读判定，外部切到内置档时能恢复同步。
+        if (Program.hw is { } hw && IsSoftwareCustomActive(hw) && SelfWroteRecently(SoftwareCustomGraceMs))
+        {
+            visualMode = 3;
+            return true;
         }
         try
         {
@@ -547,22 +589,6 @@ internal static class TongfangEcControl
         return !(text == "0" || string.Equals(text, "false", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>
-    /// 自定义功耗前先落模式字节 1963：保留高 3 位与最低位，置 0x10。
-    /// </summary>
-    internal static bool TrySetCustomModeGate()
-    {
-        if (!AcpiDriverEc.TryReadByte(ModeIndexAddress, out byte mode))
-        {
-            return false;
-        }
-        if (!PlSwitch("modeIndex"))
-        {
-            return true;
-        }
-        return AcpiDriverEc.TryWriteByte(ModeIndexAddress, (byte)((mode & 0xE0) | 0x10 | (mode & 0x01)));
-    }
-
     /// <summary>机型身份里带「无界」/WUJIE 的整机：固件没有独立自定义档位。</summary>
     /// <summary>声明表把性能档绑在 EC 通道上（ec 开头）；没声明时按 EC 处理，保持既有行为。</summary>
     private static bool PerformanceModeDeclaresEc()
@@ -621,6 +647,13 @@ internal static class TongfangEcControl
     /// <summary>自定义档只落两个状态位字节：0x706 门控、0x7AB 模式位；功耗与触发一概不写。</summary>
     private static bool WriteCustomStateOnly()
     {
+        bool modeOn = PlSwitch("modeIndex");
+        byte currentMode = 0;
+        if (modeOn && !AcpiDriverEc.TryReadByte(ModeIndexAddress, out currentMode))
+        {
+            return false;
+        }
+        CancelPendingModeCleanup();
         bool ok = true;
         if (PlSwitch("customFlag"))
         {
@@ -629,7 +662,7 @@ internal static class TongfangEcControl
                 "[tongfang-ec] 自定义门控 0x706 ← 0x41 " + (gate ? "成功" : "失败"));
             ok &= gate;
         }
-        if (PlSwitch("modeIndex") && AcpiDriverEc.TryReadByte(ModeIndexAddress, out byte currentMode))
+        if (modeOn)
         {
             // bit4=渲染/性能位；bit7-5 是灯效亮度档、bit0 是使能位，一律保留。
             byte target = (byte)((currentMode & 0xE0) | 0x10 | (currentMode & 0x01));
@@ -651,6 +684,25 @@ internal static class TongfangEcControl
     internal static bool TryApplyMode(int visualMode, out string detail, bool includeVendorLighting = true,
         bool assumeFirmwareCustomSlot = false)
     {
+        lock (ModeWriteGate)
+        {
+            return TryApplyModeCore(visualMode, out detail, includeVendorLighting, assumeFirmwareCustomSlot);
+        }
+    }
+
+    private static void NoteAppliedMode(int visualMode)
+    {
+        Interlocked.Exchange(ref _lastSelfWriteTicks, Environment.TickCount64);
+        Volatile.Write(ref _selfCustomMode, visualMode == 3 ? 1 : 0);
+        if (Program.hw?.UsesNucPerformanceMode == true)
+        {
+            NucPerformanceMode.NoteAppliedMode(visualMode);
+        }
+    }
+
+    private static bool TryApplyModeCore(int visualMode, out string detail, bool includeVendorLighting,
+        bool assumeFirmwareCustomSlot)
+    {
         detail = "";
         if (!Enabled)
         {
@@ -670,6 +722,10 @@ internal static class TongfangEcControl
             // 自定义档的档位/功耗字节当前设备由软件记忆表达，不写；但门控字节必须写：
         // 它同时是风扇曲线的门控：不置位的话自定义曲线下发不生效。
             bool flagOk = WriteCustomStateOnly();
+            if (flagOk)
+            {
+                NoteAppliedMode(3);
+            }
             detail = flagOk
                 ? "本机无固件自定义档：只写门控 0x706 与模式字节 0x7AB，功耗与触发不写"
                 : "本机无固件自定义档：门控或模式字节写入失败";
@@ -684,6 +740,7 @@ internal static class TongfangEcControl
                 detail = "读取 1963/1895/1873 失败";
                 return false;
             }
+            CancelPendingModeCleanup();
             // 「是否从自定义退出」只看软件记忆：门控字节会被固件周期性锁存回自定义槽，
             // 拿它当状态位会让每次内置档切换都被当成「退出自定义」，还会把切换误判成失败。
             bool flagReadable = AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte flagBefore);
@@ -817,6 +874,12 @@ internal static class TongfangEcControl
                 if (AcpiDriverEc.TryReadByte(1989, out byte isolated))
                 {
                     isolatedWrite = AcpiDriverEc.TryWriteByte(1989, (byte)(isolated & ~0x80));
+                    isolatedWrite &= AcpiDriverEc.TryReadByte(1989, out byte isolatedBack)
+                        && (isolatedBack & 0x80) == 0;
+                }
+                else
+                {
+                    isolatedWrite = false;
                 }
                 // 内置档一律把使能位清回 0x40：固件在 trigger 写完后会把它重新锁存成自定义槽，
                 // 所以清写放在 trigger 之后，写后回读确认，仍被锁回去就补写，直到确实读到 0x40。
@@ -853,20 +916,29 @@ internal static class TongfangEcControl
             string technical = $"mode 0x{currentMode:X2}->0x{mode:X2}/0x{readMode:X2} "
                 + $"trigger 0x{currentTrigger:X2}->0x{trigger:X2}/0x{readTrigger:X2} "
                 + $"clamp->0x{clamp:X2}/0x{readClamp:X2} turbo={visualMode == 2} custom={visualMode == 3} quiet={quietWrite} "
-                + $"write={modeWrite}/{triggerWrite}/{turboWrite}/{clampWrite}/{customWrite}/{rampWrite}";
+                + $"write={modeWrite}/{triggerWrite}/{turboWrite}/{clampWrite}/{customWrite}/{rampWrite} isolated={isolatedWrite}";
             bool wroteMode = modeWrite && triggerWrite && turboWrite && clampWrite && customWrite && builtInSlotsWrite;
-            detail = modeOk && triggerOk && clampOk ? "档位已切换" : (wroteMode ? "档位已切换（未验证）" : "档位未切换");
-            if (modeOk && triggerOk && clampOk)
+            bool mainStateConfirmed = modeWrite && triggerWrite && clampWrite && customWrite
+                && modeOk && triggerOk && clampOk;
+            // 1989 隔离位回读只作明细，不把主状态已确认的切档判成失败。
+            bool confirmed = wroteMode && modeOk && triggerOk && clampOk;
+            if (!isolatedWrite)
             {
-                System.Threading.Interlocked.Exchange(ref _lastSelfWriteTicks, Environment.TickCount64);
-                System.Threading.Volatile.Write(ref _selfCustomMode, visualMode == 3 ? 1 : 0);
+                Logger.WriteErrorIfChanged("tongfang-ec-isolate",
+                    "[tongfang-ec] 自定义风扇隔离位（1989 bit7）未确认清除，本次切档仍按主状态判定");
+            }
+            detail = confirmed ? "档位已切换" : (mainStateConfirmed ? "档位已切换（部分参数未确认）"
+                : wroteMode ? "档位已切换（未验证）" : "档位未切换");
+            if (mainStateConfirmed)
+            {
+                NoteAppliedMode(visualMode);
                 if (visualMode != 3)
                 {
                     ScheduleCustomFlagRecheck();
                 }
             }
-            Logger.WriteError("[tongfang-ec] EC 模式切换 " + technical + " ⇒ " + (modeOk && triggerOk && clampOk ? "OK" : "FAIL"));
-            return modeWrite && triggerWrite && turboWrite && clampWrite && customWrite && modeOk && triggerOk && clampOk;
+            Logger.WriteError("[tongfang-ec] EC 模式切换 " + technical + " ⇒ " + (confirmed ? "OK" : "FAIL"));
+            return confirmed;
         }
         catch (Exception ex)
         {
@@ -877,21 +949,52 @@ internal static class TongfangEcControl
     }
 
     /// <summary>离开自定义后的延迟复查：固件可能在模式写完之后又把自定义使能位锁回去。</summary>
+    internal static void NoteBuiltInModeApplied()
+    {
+        Volatile.Write(ref _selfCustomMode, 0);
+        Interlocked.Exchange(ref _lastSelfWriteTicks, Environment.TickCount64);
+        ScheduleCustomFlagRecheck();
+    }
+
+    internal static bool TryClearCustomFlag(out int readback)
+    {
+        readback = -1;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            bool wrote = AcpiDriverEc.TryWriteByte(CustomModeFlagAddress, 64);
+            if (AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte raw))
+            {
+                readback = raw;
+                if (wrote && (raw & 0x3F) == 0) return true;
+            }
+            if (attempt < 2) Thread.Sleep(20);
+        }
+        return false;
+    }
+
     private static void ScheduleCustomFlagRecheck()
     {
         try
         {
+            long scheduledVersion = _modeStateVersion;
             System.Threading.Timer? timer = null;
             timer = new System.Threading.Timer(_ =>
             {
                 try
                 {
-                    if (AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte flag) && (flag & 0x3F) != 0)
+                    lock (ModeWriteGate)
                     {
-                        bool cleared = AcpiDriverEc.TryWriteByte(CustomModeFlagAddress, 64);
-                        bool readBack = AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte after);
-                        Logger.WriteError("[tongfang-ec] 离开自定义复查：1.5s 后被锁回 0x" + flag.ToString("X2")
-                            + "（再次清除=" + cleared + "，回读=" + (readBack ? "0x" + after.ToString("X2") : "读取失败") + "）");
+                        if (scheduledVersion != _modeStateVersion || !Enabled
+                            || Program.hw?.IsGcuConnected == true || Volatile.Read(ref _selfCustomMode) != 0)
+                        {
+                            return;
+                        }
+                        if (AcpiDriverEc.TryReadByte(CustomModeFlagAddress, out byte flag) && (flag & 0x3F) != 0)
+                        {
+                            bool cleared = TryClearCustomFlag(out int after);
+                            Logger.WriteError("[tongfang-ec] 离开自定义复查：1.5s 后被锁回 0x" + flag.ToString("X2")
+                                + "（再次清除=" + cleared + "，回读=" + (after >= 0 ? "0x" + after.ToString("X2") : "读取失败") + "）");
+                        }
                     }
                 }
                 catch (Exception ex)

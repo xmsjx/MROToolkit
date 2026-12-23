@@ -570,7 +570,6 @@ public class MechrevoService
 			{
 				if (mode == 3)
 				{
-					NucPerformanceMode.ClearExtremeMarker();
 					bool customStateOk = TongfangEcControl.TryApplyMode(3, out string customDetail,
 						includeVendorLighting: false, assumeFirmwareCustomSlot: true);
 					Logger.WriteLine($"[nuc-mode] SwitchMode(3) 仅切换自定义档状态 ⇒ {customStateOk} · {customDetail}");
@@ -5459,6 +5458,8 @@ public Task<bool> SetKeyboardEffect(string effect, int light = 4, int speed = 1,
 
 	public async Task<bool> SetLightEffect(string topic, string effect, int light = 4, int speed = 1, string direction = "None", Color? singleColor = null, bool save = true)
 	{
+		if (topic == "HidLightbar/Ctrl" && effect == "Wave" && direction == "None")
+			direction = LightingSettingsStore.Load(topic, effect).Direction;
 		try
 		{
 			if (!SupportsLightTopic(topic))

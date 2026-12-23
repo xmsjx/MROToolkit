@@ -324,6 +324,7 @@ internal static class LightingSettingsStore
 		int monoIndex = 4;
 		bool usePreset = false;
 		int brightnessPct = -1;
+		string direction = "None";
 		foreach (string line in lines)
 		{
 			int num = line.IndexOf('=');
@@ -340,6 +341,9 @@ internal static class LightingSettingsStore
 				{
 					effect = text2;
 				}
+				break;
+			case "direction":
+				direction = text2 is "LeftRight" or "RightLeft" ? text2 : "None";
 				break;
 			case "light":
 			{
@@ -461,7 +465,7 @@ internal static class LightingSettingsStore
 			}
 		}
 		}
-		return new LightChannelSettings(effect, light, speed, colorArgb, powerOn && explicitPower, manualIndexes, breathingIndex, monoIndex, usePreset, explicitPower, mixColors, brightnessPct);
+		return new LightChannelSettings(effect, light, speed, colorArgb, powerOn && explicitPower, manualIndexes, breathingIndex, monoIndex, usePreset, explicitPower, mixColors, brightnessPct) { Direction = direction };
 	}
 
 	private static string Serialize(LightChannelSettings settings)
@@ -476,9 +480,10 @@ internal static class LightingSettingsStore
 			}
 			stringBuilder.Append(colors[i].ToString(CultureInfo.InvariantCulture));
 		}
-		return string.Join('\n', new string[13]
+		return string.Join('\n', new string[14]
 		{
 			"effect=" + settings.Effect,
+			"direction=" + settings.Direction,
 			"light=" + settings.Light.ToString(CultureInfo.InvariantCulture),
 			//  （当前设备）：HID 键盘亮度是连续的 0..100 ⇒ 精确值单独存一行；
 			//   `light=` 继续只表示档位（EC 回落 / 老版本 / OSD 全靠它，不改语义）。

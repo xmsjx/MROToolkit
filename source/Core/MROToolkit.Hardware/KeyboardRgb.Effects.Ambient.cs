@@ -157,7 +157,7 @@ public partial class KeyboardRgb
 		bool initialized = false;
 		if (!capture.Ready)
 		{
-			_stream?.SetFeature(new byte[512]);
+			if (!LegacyLightingGate.DisableLegacyKeyboardRendering) _stream?.SetFeature(new byte[512]);
 			return;
 		}
 		int radius = Math.Clamp(AmbientBlur, 1, 8);
@@ -230,14 +230,14 @@ public partial class KeyboardRgb
 		}
 		if (spectrum == null)
 		{
-			_stream?.SetFeature(new byte[512]);
+			if (!LegacyLightingGate.DisableLegacyKeyboardRendering) _stream?.SetFeature(new byte[512]);
 			return;
 		}
 		using (spectrum)
 		{
 			if (!spectrum.IsActive)
 			{
-				_stream?.SetFeature(new byte[512]);
+				if (!LegacyLightingGate.DisableLegacyKeyboardRendering) _stream?.SetFeature(new byte[512]);
 				return;
 			}
 			double[] columns = Keymap.Select(item => GetKeyX(item)).Distinct().OrderBy(item => item).ToArray();

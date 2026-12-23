@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 ﻿using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -138,8 +138,7 @@ public partial class OriginalStyleWindow : Window
     private readonly DispatcherTimer _miniSensorTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     // UI 线程看门狗：定时器本身跑在 UI 线程上，所以“该来没来”就等于界面被占住了。
     private readonly DispatcherTimer _uiWatchdog = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private readonly System.Diagnostics.Stopwatch _uiWatch = System.Diagnostics.Stopwatch.StartNew();
-    private long _uiWatchLast;
+    private long _uiWatchLast = MROToolkit.Hardware.UnbiasedTime.NowMs();
     private MROToolkit.Desktop.Services.SensorSnapshot? _lastMiniSnapshot;
     private long _miniLastPushTick;
     private bool _lightingIdleSuspended;
@@ -488,7 +487,7 @@ public partial class OriginalStyleWindow : Window
         _lightingIdleTimer.Start();
         _uiWatchdog.Tick += (_, _) =>
         {
-            long nowTick = _uiWatch.ElapsedMilliseconds;
+            long nowTick = MROToolkit.Hardware.UnbiasedTime.NowMs();
             long drift = nowTick - _uiWatchLast - (long)_uiWatchdog.Interval.TotalMilliseconds;
             _uiWatchLast = nowTick;
             if (drift >= 400)
@@ -1171,6 +1170,10 @@ public partial class OriginalStyleWindow : Window
             var hw = _backendProbe?.Hw ?? WpfBackend.HwOrProgram;
             if (hw?.IsIp3Mold == true)
                 return hw.Ip3BacklightAvailable ? new[] { ("Single", WpfStrings.LightSingleWhiteBacklight) } : Array.Empty<(string, string)>();
+            if (WpfBackend.KeyboardKindOverride == "white")
+                return new[] { ("Single", WpfStrings.LightSingleWhiteBacklight) };
+            if (WpfBackend.KeyboardKindOverride is "single" or "four")
+                return LightingFacts.VisibleFirmwareKeyboardEffects(0).ToArray();
             if (hw != null && IsHidKeyboard())
             {
                 return LightingCatalog.VisibleHidEffects(hw)
@@ -1326,13 +1329,6 @@ public partial class OriginalStyleWindow : Window
 
     internal async Task<bool> WideApplyLightAsync(string topic, string effect, int light, int speed, int colorArgb, bool on, bool channelPowerOsd = false)
     {
-        if (MROToolkit.Desktop.Services.LightPreviewMode.Enabled)
-        {
-            // 预览版不下发：只回报成功，硬件一条命令都不发。
-            Logger.WriteErrorIfChanged("light-preview", "[light-preview] 跳过下发 · " + topic + " effect=" + effect
-                + " light=" + light + " speed=" + speed + " on=" + on);
-            return true;
-        }
         var hw = _backendProbe?.Hw;
         BackendProbe? probe = _backendProbe;
         InvalidateBackendRefresh();
@@ -2699,11 +2695,6 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         try
         {
             _ = MROToolkit.Desktop.Services.WpfBackend.Service?.RequestLightStatus(topic);
-            if (MROToolkit.Desktop.Services.LightPreviewMode.Enabled && effects.Length == 0)
-            {
-                // 预览版没有真实后端，给一组默认灯效，避免下拉框空白。
-                effects = new[] { ("0", "常亮"), ("1", "呼吸"), ("2", "流光"), ("3", "跑马") };
-            }
             // 白光键盘（含声明表标定的无界 X）走白光分支：只留电源 + 两档亮度，不再挂单分区那套。
             var editor = new LightEditorWindow(topic, title, effects, EcKeyboardWhite || WpfBackend.HwOrProgram?.Ip3BacklightAvailable == true,
                 (applyTopic, applyEffect, applyLight, applySpeed, applyColor, applyOn) =>
@@ -3084,6 +3075,8 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             return IntPtr.Zero;
         }
         _lastWakeRestoreTick = now;
+        NoteUiResumeForWatchdogs();
+        try { MROToolkit.HardwareControl.NoteSystemResume(); } catch { }
         _ = Dispatcher.BeginInvoke(new Action(async () =>
         {
             await Task.Delay(1500);
@@ -3165,6 +3158,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
     /// <summary>盖子场景的键盘背光开关：HID/EC 分支均复用既有窗口实现，不新增硬件协议。</summary>
     private async Task SetKeyboardBacklightForLidAsync(bool on)
     {
+        if (MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected) return;
         if (_backendProbe == null)
         {
             Logger.WriteLine("[lid] 后端未连接 ⇒ 键盘背光" + (on ? "恢复" : "关闭") + "跳过");
@@ -3204,6 +3198,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
 
     private async Task RestoreKeyboardLightAfterWakeAsync()
     {
+        if (MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected) return;
         if (MROToolkit.Helpers.OfficialConsoleIsolation.EcReadOnly) return;
         // 唤醒重放条件以"用户意图"为准（0.290.6 同判据：HID 键盘看 KbPowerOn），
         //  不能只看 Suspend 当时的开关控件状态——它可能被空闲关灯/状态同步改成关。
@@ -3283,6 +3278,8 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         if (e.Mode == Microsoft.Win32.PowerModes.Resume)
         {
             _lastWakeRestoreTick = Environment.TickCount64;
+            NoteUiResumeForWatchdogs();
+            try { MROToolkit.HardwareControl.NoteSystemResume(); } catch { }
             MarkResumeShowSuppression("PowerModes.Resume");
             _welcomeSentForWake = false;
             _ = Task.Run(async () =>
@@ -3339,6 +3336,15 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         }
         // StatusChange / Resume 都走同一套 2s 电源稳定检查（旧 Program.SchedulePowerCheck）
         SchedulePowerSettle();
+    }
+
+    /// <summary>
+    /// 睡眠唤醒后修正计时：把睡眠时长从 UI 看门狗和 TimedUiAction 的耗时里扣掉，
+    /// 避免唤醒后误报「UI 线程卡 N 毫秒」/「占用 UI 线程 N 毫秒」。
+    /// </summary>
+    private void NoteUiResumeForWatchdogs()
+    {
+        Volatile.Write(ref _uiWatchLast, MROToolkit.Hardware.UnbiasedTime.NowMs());
     }
 
     private void OnUserPreferenceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
@@ -4669,7 +4675,6 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             }
             else if (nucDirect)
             {
-                int previousMode = _backendProbe is { } modeProbe ? ResolveDisplayMode(modeProbe) : VisualModeForId(MROToolkit.Mode.ModeSettings.ActiveModeId);
                 bool applied = MROToolkit.Desktop.Services.WpfBackend.NucApplyMode(mode, out string detail);
                 if (mode != NucExtremeVisualMode && mode != 3
                     && applied && MROToolkit.Desktop.Services.WpfBackend.NucReadMode(out int reportedMode))
@@ -4689,11 +4694,6 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                     {
                         nucHw.NoteEcOperatingMode(nucOperating);
                     }
-                }
-                if (previousMode == 3 && mode != 3)
-                {
-                    bool fanRestored = MROToolkit.Desktop.Services.WpfBackend.NucFanRestoreDefault(out string fanDetail);
-                    detail += " 退出自定义风扇恢复=" + fanRestored + " " + fanDetail;
                 }
                 Logger.WriteLine("[nuc-mode] 直写 EC " + (applied ? "OK" : "FAIL") + "：" + detail);
                 result = applied ? MROToolkit.Desktop.Services.WpfBackend.ModeResultOk : MROToolkit.Desktop.Services.WpfBackend.ModeResultFailed;
@@ -5014,8 +5014,25 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         try
         {
             long now = Environment.TickCount64;
+            bool topLapRgbSelected = MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected;
+            if (topLapRgbSelected && (code is 177 or 178 or 185 or 193 || code is >= 59 and <= 63))
+            {
+                Logger.WriteLine("[kbd-osd] TopLapRGB 接管中，亮度键不交由原生路径处理");
+                return;
+            }
             var nucHw = _backendProbe?.Hw;
-            bool nucKeyboard = nucHw?.IsNucUmiFamily == true;
+            if (WpfBackend.UsesX15BrightnessCycle(code))
+            {
+                if (now - _lastBrightnessHotkeyTick < 250) return;
+                _lastBrightnessHotkeyTick = now;
+                int currentPercent = WpfBackend.rgb is { IsConnected: true } rgb
+                    ? rgb.Brightness : Math.Max(0, _lastKbdHotkeyLevel) * 25;
+                int next = WpfBackend.NextX15BrightnessPercent(currentPercent) / 25;
+                ApplyKeyboardBrightnessHotkey(next, showOsd: false);
+                ShowNucKeyboardOsd(next);
+                return;
+            }
+            bool nucKeyboard = nucHw?.IsNucUmiFamily == true && !nucHw.IsNucX15Family;
             if (nucKeyboard && (code == 177 || code == 178 || code == 185 || code == 193
                 || (code >= 59 && code <= 63)))
             {
@@ -5070,7 +5087,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             }
             _lastBrightnessHotkeyTick = now;
             var hw = _backendProbe?.Hw;
-            bool nucCycle = _services?.Gpu.SupportsNucGpuMode == true;
+            bool nucCycle = _services?.Gpu.SupportsNucGpuMode == true && hw?.IsNucX15Family != true;
             int current = hw?.KeyboardBrightness ?? -1;
             int hwLevel = current <= 4 ? current : (current < 0 ? 1 : Math.Clamp((int)Math.Round(current / 25.0), 0, 4));
             //  HID 写入后 hw.KeyboardBrightness 不一定会立刻回读；
@@ -5105,8 +5122,9 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         }
     }
 
-    private void ApplyKeyboardBrightnessHotkey(int level)
+    private void ApplyKeyboardBrightnessHotkey(int level, bool showOsd = true)
     {
+        if (MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected) return;
         bool white = IsWhiteBacklightForOsd();
         // 白光键盘（EC 0x78C）只有关/暗/亮三态：按寄存器真实档位循环，不用软件计数器。
         // 按键本身会先写一次寄存器（早于 ACPI 通知），软件计数会和硬件错开，
@@ -5119,7 +5137,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             // 上报档位与 EC 实际值都记下来：两边一致说明按键由固件完成步进；
             // 若某方向不动（EC 值不变），就是固件没处理该方向，需要软件按方向补一步。
             Logger.WriteError("[kbd-osd] 白光亮度键（固件自管）按键上报=" + level);
-            _ = ShowFirmwareBrightnessOsdAsync();
+            if (showOsd) _ = ShowFirmwareBrightnessOsdAsync();
             return;
         }
         if (white && EcKeyboardActive
@@ -5131,7 +5149,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             bool ecWhiteOk = ApplyEcWhiteKeyboard(next);
             _lastKbdHotkeyLevel = next;
             // OSD 统一按 0~4 显示判据：关=0 / 暗=2 / 亮=4，内部再映射回 0/1/2。
-            ShowKeyboardBrightnessOsd(next == 0 ? 0 : ((next == 1) ? 2 : 4));
+            if (showOsd) ShowKeyboardBrightnessOsd(next == 0 ? 0 : ((next == 1) ? 2 : 4));
             Logger.WriteError("[kbd-osd] 白光亮度键：0x78C 实际=" + (ecKbdOn ? ("亮/档" + ecKbdLevel) : "关")
                 + " → 下一档=" + next + " ⇒ " + ecWhiteOk);
             return;
@@ -5139,7 +5157,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         // 按键本身是 0..4；白光具体有几档由后端声明决定，这里只做按键范围裁剪。
         int clamped = Math.Clamp(level, 0, white ? 4 : 4);
         _lastKbdHotkeyLevel = clamped;
-        ShowKeyboardBrightnessOsd(clamped);
+        if (showOsd) ShowKeyboardBrightnessOsd(clamped);
         try
         {
             if (EcKeyboardActive && !EcKeyboardHid)
@@ -5259,7 +5277,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         }
     }
 
-    /// <summary>NUC/UMI 单键 RGB 键盘：Fn+F8 循环 0/25/50/75/100% 五档。</summary>
+    /// <summary>显示 NUC/UMI 键盘亮度百分比。</summary>
     private void ShowNucKeyboardOsd(int level)
     {
         int clamped = Math.Clamp(level, 0, 4);
@@ -5269,6 +5287,23 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             : (clamped * 25) + "%";
         OsdService.Show(LightChannelGlyph("Keyboard/Ctrl"), WpfStrings.OsdLighting, text);
         Logger.WriteError("[kbd-osd] NUC HID 键盘亮度 → " + clamped + "/4 (" + (clamped * 25) + "%)");
+    }
+
+    /// <summary>TopLapRGB 接管时亮度键由宿主处理：稍后读取运行时亮度并弹一次 OSD。</summary>
+    private async Task ShowTopLapRgbBrightnessOsdAsync()
+    {
+        try
+        {
+            await Task.Delay(200);
+            if (!MROToolkit.Desktop.Services.TopLapRgbHostService.TryGetConsoleBrightnessPercent(out int percent))
+            {
+                return;
+            }
+            ShowNucKeyboardOsd((int)Math.Round(percent / 25.0));
+        }
+        catch
+        {
+        }
     }
 
     private int NucHidKeyboardBrightnessLevel()
@@ -5284,6 +5319,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
 
     private void ApplyNucHidKeyboardBrightness(int level)
     {
+        if (MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected) return;
         var rgb = WpfBackend.rgb;
         if (rgb == null || !rgb.IsConnected)
         {
@@ -5514,6 +5550,10 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         try
         {
             if (!UsesNucPerformanceMode())
+            {
+                return;
+            }
+            if (WpfBackend.NucLocalModeWriteRecent(2500, out _))
             {
                 return;
             }
@@ -5748,6 +5788,10 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             string? nucDisplayedId = MROToolkit.Mode.PerfModeService.Instance?.DisplayedModeId
                 ?? MROToolkit.Mode.ModeSettings.ActiveModeId;
             bool nucCustomDisplayed = nucDisplayedId?.StartsWith("custom", StringComparison.OrdinalIgnoreCase) == true;
+            if (WpfBackend.NucLocalModeWriteRecent(2500, out int recentlyAppliedMode))
+            {
+                return recentlyAppliedMode;
+            }
             if (MROToolkit.Desktop.Services.WpfBackend.NucReadMode(out int nucVisual))
             {
                 if (nucVisual != 1)
@@ -5946,7 +5990,18 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             () => Dispatcher.BeginInvoke(new Action(OnPerformanceKeyPressed)),
             code => Dispatcher.BeginInvoke(new Action(() =>
             {
-                MROToolkit.Desktop.Services.TopLapRgbHostService.PublishAcpiKey(code);
+                if (MROToolkit.Desktop.Services.TopLapRgbHostService.PublishAcpiKey(code, out int topLapBrightness))
+                {
+                    if (topLapBrightness >= 0)
+                    {
+                        ShowNucKeyboardOsd((int)Math.Round(topLapBrightness / 25.0));
+                    }
+                    else if (code is 177 or 178 or 185 or 193 || code is >= 59 and <= 63)
+                    {
+                        _ = ShowTopLapRgbBrightnessOsdAsync();
+                    }
+                    return;
+                }
                 OnAcpiBrightnessCode(code);
             })));
         // 性能键的 OSD 走 OsdService，而 OsdService 受 lm_osd_enabled 总开关控制；
@@ -6284,7 +6339,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 MROToolkit.Mode.ModeSettings.StripBuiltInSlotFieldsOnce();
                 try
                 {
-                    await perf.ReplayBootIntentOnStartupAsync().ConfigureAwait(true);
+                    await Task.Run(perf.ReplayBootIntentOnStartupAsync).ConfigureAwait(true);
                 }
                 finally
                 {
@@ -8229,7 +8284,7 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
         }
         else if (!_uiWatchdog.IsEnabled)
         {
-            _uiWatchLast = _uiWatch.ElapsedMilliseconds;
+            _uiWatchLast = MROToolkit.Hardware.UnbiasedTime.NowMs();
             _uiWatchdog.Start();
             UiTrace.Start(Dispatcher);
         }
@@ -8306,7 +8361,8 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             string? activeMode = MROToolkit.Mode.ModeSettings.ActiveModeId;
             AppServices? services = _services;
             bool sampleExternalMode = !_modeSwitchInFlight && _pendingMode < 0;
-            bool sampleNucMode = sampleExternalMode && UsesNucPerformanceMode();
+            bool sampleNucMode = sampleExternalMode && UsesNucPerformanceMode()
+                && !WpfBackend.NucLocalModeWriteRecent(2500, out _);
             bool sampleEcMode = sampleExternalMode && IsEcModeActive && !link.GcuConnected
                 && WpfBackend.SyncEcModeVisual && !WpfBackend.TongfangEcSelfWroteRecently(3000);
             bool sampleEcDisplayMode = route == BackendRoute.Ec && WpfBackend.SyncEcModeVisual;
@@ -8692,14 +8748,14 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
             action();
             return;
         }
-        long start = Environment.TickCount64;
+        long start = MROToolkit.Hardware.UnbiasedTime.NowMs();
         try
         {
             action();
         }
         finally
         {
-            long cost = Environment.TickCount64 - start;
+            long cost = MROToolkit.Hardware.UnbiasedTime.NowMs() - start;
             if (cost >= 300)
             {
                 Logger.WriteError("[slow-ui] " + tag + " 占用 UI 线程 " + cost + "ms");
@@ -9719,11 +9775,15 @@ hasKeyboard = false;
             bool hasSync = _backendProbe?.SupportsSyncLight == true;
             bool xingyaoLightIdle = XingyaoQuickApplicable();
             string? ip3BacklightStatus = WpfBackend.ReadIp3BacklightReadOnlyStatus(_backendProbe);
-            LightingSection.Visibility = (hasKeyboard || ip3BacklightStatus != null || hasLightbar || hasLogo || hasHinge || hasSync || xingyaoLightIdle
+            LightingSection.Visibility = (hasKeyboard || WpfBackend.IsTongfangFamily || ip3BacklightStatus != null || hasLightbar || hasLogo || hasHinge || hasSync || xingyaoLightIdle
                 || Ip3BacklightAlwaysState.HasValue) ? Visibility.Visible : Visibility.Collapsed;
             ApplyIp3KeyboardReadOnly(ip3BacklightStatus);
             KeyboardLightRow.Visibility = hasKeyboard || ip3BacklightStatus != null ? Visibility.Visible : Visibility.Collapsed;
-            KeyboardLightingSourceRow.Visibility = ip3BacklightStatus != null ? Visibility.Collapsed : KeyboardLightRow.Visibility;
+            KeyboardLightingSourceRow.Visibility = ip3BacklightStatus == null
+                && (hasKeyboard || WpfBackend.IsTongfangFamily)
+                && (TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected
+                    || KeyboardChannelPolicy.SupportsTopLapRgbKeyboard(hw))
+                ? Visibility.Visible : Visibility.Collapsed;
             LogoLightRow.Visibility = hasLogo ? Visibility.Visible : Visibility.Collapsed;
             LightHingeRow.Visibility = hasHinge ? Visibility.Visible : Visibility.Collapsed;
             LightSyncRow.Visibility = hasSync ? Visibility.Visible : Visibility.Collapsed;
@@ -9874,7 +9934,11 @@ hasKeyboard = false;
         string? ip3BacklightStatus = WpfBackend.ReadIp3BacklightReadOnlyStatus(_backendProbe);
         ApplyIp3KeyboardReadOnly(ip3BacklightStatus);
         KeyboardLightRow.Visibility = keyboard || ip3BacklightStatus != null ? Visibility.Visible : Visibility.Collapsed;
-        KeyboardLightingSourceRow.Visibility = ip3BacklightStatus != null ? Visibility.Collapsed : KeyboardLightRow.Visibility;
+        KeyboardLightingSourceRow.Visibility = ip3BacklightStatus == null
+            && (keyboard || WpfBackend.IsTongfangFamily)
+            && (TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected
+                || KeyboardChannelPolicy.SupportsTopLapRgbKeyboard(hw))
+            ? Visibility.Visible : Visibility.Collapsed;
         LightStripRow.Visibility = ResolveRowVisibility(AppConfig.GetString("light_strip_ui") ?? "auto", hasStrip);
         LogoLightRow.Visibility = ResolveRowVisibility(AppConfig.GetString("light_logo_ui") ?? "auto", hasLogo);
 
@@ -9901,6 +9965,7 @@ hasKeyboard = false;
         bool xingyaoLightIdle = XingyaoQuickApplicable();
         RefreshIp3BacklightAlwaysControl();
         LightingSection.Visibility = (KeyboardLightRow.Visibility == Visibility.Visible
+            || KeyboardLightingSourceRow.Visibility == Visibility.Visible
             || LightStripRow.Visibility == Visibility.Visible
             || LogoLightRow.Visibility == Visibility.Visible
             || LightHingeRow.Visibility == Visibility.Visible
@@ -10973,7 +11038,6 @@ hasKeyboard = false;
             List<string> localIcc = IccHelper.ListCustomIccFiles()
                 .Where(file => !IccHelper.IsFactoryIcc(file))
                 .ToList();
-            bool customOn = AppConfig.Is("calib_custom_on");
             // 自愈：配置还停在“自定义校色”，但 ICC 已被删掉/不存在 ⇒ 直接切回默认。
             if (selected == 999 && localIcc.Count == 0)
             {
@@ -10984,17 +11048,15 @@ hasKeyboard = false;
                 AppConfig.Flush();
                 selected = 0;
             }
-            // 只有「自定义校色开着」或「当前档位就是自定义」时，才把自定义文件列进下拉；
-            // 关掉自定义后列表必须立刻回到原生档位，不能还留着一个已失效的选项。
-            // 文件本身仍留在 customICC 里，重新打开开关就回来。
-            bool customAvailable = localIcc.Count > 0 && (customOn || selected == 999);
-            if (customAvailable)
+            // 已导入文件始终可选，是否应用由校色总开关控制。
+            if (localIcc.Count > 0)
             {
                 foreach (string profile in localIcc)
                 {
                     CalibrationCombo.Items.Add(new ComboBoxItem { Content = profile, Tag = 999 });
                 }
-            }            int index = 0;
+            }
+            int index = 0;
             string savedIcc = AppConfig.GetString("calib_custom_icc") ?? "";
             for (int i = 0; i < CalibrationCombo.Items.Count; i++)
             {
@@ -11202,7 +11264,7 @@ hasKeyboard = false;
                 _syncingCalibration = true;
                 CalibrationSwitch.IsChecked = !on;
                 _syncingCalibration = false;
-                StatusText.Text = mode == 999 ? WpfStrings.DisplayIccMissing : WpfStrings.DisplayCalibrationFailed;
+            StatusText.Text = WpfStrings.DisplayCalibrationFailed;
             }
         }
         catch (Exception ex)
@@ -11234,110 +11296,122 @@ hasKeyboard = false;
         bool on = CalibrationSwitch.IsChecked == true;
         int mode = SelectedCalibrationMode();
         CalibrationSwitch.IsEnabled = false;
-        if (on && !await EnsureCloudIccForModeAsync(mode))
+        try
         {
-            _syncingCalibration = true;
-            CalibrationSwitch.IsChecked = false;
-            _syncingCalibration = false;
-            CalibrationSwitch.IsEnabled = true;
-            return;
-        }
-        StatusText.Text = WpfStrings.OriginalStyleWindow_xaml_Text_58;
-        bool ecLocalMode = MROToolkit.Desktop.Services.WpfBackend.EcModeActive
-            || !MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected;
-        bool gcuCalibrationPath = !ecLocalMode
-            && mode != 999
-            && MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected
-            && _backendProbe.Service != null;
-        var gcuIccSnapshot = on && gcuCalibrationPath
-            ? await MROToolkit.Display.GcuIccProfileAssociator.CaptureAsync("ui-calib-on").ConfigureAwait(true)
-            : null;
-        bool ok;
-        if (!on && (MROToolkit.Desktop.Services.WpfBackend.EcModeActive || !MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected))
-        {
-            // EC 关闭校色必须真正解除本地 ICC；不能走 SetColorCalibrationAsync(0)，
-            // 那里默认档会重新应用默认 ICC。
-            await Task.Run(IccHelper.ClearAllIcc);
-            ok = true;
-        }
-        else if (on && mode != 999 && (MROToolkit.Desktop.Services.WpfBackend.EcModeActive || !MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected))
-        {
-            // EC 默认档：走与自定义完全相同的 IccHelper.ApplyIcc 关联路径。
-            string selected = mode <= 1
-                ? IccHelper.ResolveDefaultIccFile()
-                : (IccHelper.FindStandardIcc(mode) ?? "");
-            string selectedPath = string.IsNullOrWhiteSpace(selected)
-                ? ""
-                : System.IO.Path.Combine(IccHelper.OfficialIccDir, selected);
-            if (!string.IsNullOrWhiteSpace(selectedPath) && File.Exists(selectedPath))
+            if (on && !await EnsureCloudIccForModeAsync(mode))
             {
-                ok = await Task.Run(() => IccHelper.ApplyIcc(selectedPath));
+                _syncingCalibration = true;
+                CalibrationSwitch.IsChecked = false;
+                _syncingCalibration = false;
+                CalibrationSwitch.IsEnabled = true;
+                return;
             }
-            else if (mode <= 1)
+            StatusText.Text = WpfStrings.OriginalStyleWindow_xaml_Text_58;
+            bool ecLocalMode = MROToolkit.Desktop.Services.WpfBackend.EcModeActive
+                || !MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected;
+            bool gcuCalibrationPath = !ecLocalMode
+                && mode != 999
+                && MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected
+                && _backendProbe.Service != null;
+            var gcuIccSnapshot = on && gcuCalibrationPath
+                ? await MROToolkit.Display.GcuIccProfileAssociator.CaptureAsync("ui-calib-on").ConfigureAwait(true)
+                : null;
+            bool ok;
+            if (!on && (MROToolkit.Desktop.Services.WpfBackend.EcModeActive || !MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected))
+            {
+                // EC 关闭校色必须真正解除本地 ICC；不能走 SetColorCalibrationAsync(0)，
+                // 那里默认档会重新应用默认 ICC。
+                await Task.Run(IccHelper.ClearAllIcc);
+                ok = true;
+            }
+            else if (on && mode != 999 && (MROToolkit.Desktop.Services.WpfBackend.EcModeActive || !MROToolkit.Desktop.Services.WpfBackend.MachineGcuConnected))
+            {
+                // EC 默认档：走与自定义完全相同的 IccHelper.ApplyIcc 关联路径。
+                string selected = mode <= 1
+                    ? IccHelper.ResolveDefaultIccFile()
+                    : (IccHelper.FindStandardIcc(mode) ?? "");
+                string selectedPath = string.IsNullOrWhiteSpace(selected)
+                    ? ""
+                    : System.IO.Path.Combine(IccHelper.OfficialIccDir, selected);
+                if (!string.IsNullOrWhiteSpace(selectedPath) && File.Exists(selectedPath))
+                {
+                    ok = await Task.Run(() => IccHelper.ApplyIcc(selectedPath));
+                }
+                else if (mode <= 1)
+                {
+                    await Task.Run(IccHelper.ClearAllIcc);
+                    ok = true;
+                }
+                else
+                {
+                    ok = false;
+                }
+            }
+            else if (on && mode == 999)
+            {
+                AppConfig.Set("calib_custom_on", 1);
+                string iccName = AppConfig.GetString("calib_custom_icc") ?? "";
+                string iccPath = string.IsNullOrWhiteSpace(iccName) ? "" : System.IO.Path.Combine(IccHelper.CustomIccDir, iccName);
+                if (!string.IsNullOrWhiteSpace(iccPath) && File.Exists(iccPath))
+                {
+                    ok = await Task.Run(() => IccHelper.ApplyIcc(iccPath));
+                }
+                else
+                {
+                    // ICC 不在了：不报失败，自动切回默认校色。
+                    mode = 0;
+                    AppConfig.Set("calib_mode", 0);
+                    AppConfig.Set("calib_custom_on", 0);
+                    AppConfig.Remove("calib_custom_icc");
+                    AppConfig.Flush();
+                    ok = await _backendProbe.SetColorCalibrationAsync(0);
+                }
+            }
+            else if (!on && AppConfig.Get("calib_mode") == 999)
             {
                 await Task.Run(IccHelper.ClearAllIcc);
                 ok = true;
             }
             else
             {
-                ok = false;
+                ok = await _backendProbe.SetColorCalibrationAsync(on ? mode : 0);
             }
-        }
-        else if (on && mode == 999)
-        {
-            AppConfig.Set("calib_custom_on", 1);
-            string iccName = AppConfig.GetString("calib_custom_icc") ?? "";
-            string iccPath = string.IsNullOrWhiteSpace(iccName) ? "" : System.IO.Path.Combine(IccHelper.CustomIccDir, iccName);
-            if (!string.IsNullOrWhiteSpace(iccPath) && File.Exists(iccPath))
+            if (ok)
             {
-                ok = await Task.Run(() => IccHelper.ApplyIcc(iccPath));
+                if (on && gcuCalibrationPath && gcuIccSnapshot != null)
+                {
+                    MROToolkit.Display.GcuIccProfileAssociator.ApplyAfterCalibrationOnDetached(gcuIccSnapshot, "ui-calib-on");
+                }
+                AppConfig.Set("calib_mode", mode);
+                AppConfig.Set("calib_enabled", on ? 1 : 0);
+                if (mode != 999)
+                {
+                    AppConfig.Set("calib_custom_on", 0);
+                    AppConfig.Remove("calib_custom_icc");
+                }
+                AppConfig.Flush();
+                StatusText.Text = on ? WpfStrings.DisplayCalibrationOn : WpfStrings.DisplayCalibrationOff;
             }
             else
             {
-                // ICC 不在了：不报失败，自动切回默认校色。
-                mode = 0;
-                AppConfig.Set("calib_mode", 0);
-                AppConfig.Set("calib_custom_on", 0);
-                AppConfig.Remove("calib_custom_icc");
-                AppConfig.Flush();
-                ok = await _backendProbe.SetColorCalibrationAsync(0);
+                _syncingCalibration = true;
+                CalibrationSwitch.IsChecked = !on;
+                _syncingCalibration = false;
+                StatusText.Text = WpfStrings.DisplayCalibrationFailed;
             }
         }
-        else if (!on && AppConfig.Get("calib_mode") == 999)
+        catch (Exception ex)
         {
-            await Task.Run(IccHelper.ClearAllIcc);
-            ok = true;
+            Logger.WriteError("[calib] switch failed: " + ex);
+            CalibrationSwitch.IsChecked = AppConfig.Is("calib_enabled");
+            StatusText.Text = WpfStrings.DisplayCalibrationFailed;
         }
-        else
+        finally
         {
-            ok = await _backendProbe.SetColorCalibrationAsync(on ? mode : 0);
+            CalibrationCombo.IsEnabled = true;
+            CalibrationSettingsButton.IsEnabled = true;
+            CalibrationSwitch.IsEnabled = true;
         }
-        if (ok)
-        {
-            if (on && gcuCalibrationPath && gcuIccSnapshot != null)
-            {
-                MROToolkit.Display.GcuIccProfileAssociator.ApplyAfterCalibrationOnDetached(gcuIccSnapshot, "ui-calib-on");
-            }
-            AppConfig.Set("calib_mode", mode);
-            AppConfig.Set("calib_enabled", on ? 1 : 0);
-            if (mode != 999)
-            {
-                AppConfig.Set("calib_custom_on", 0);
-                AppConfig.Remove("calib_custom_icc");
-            }
-            AppConfig.Flush();
-            StatusText.Text = on ? WpfStrings.DisplayCalibrationOn : WpfStrings.DisplayCalibrationOff;
-        }
-        else
-        {
-            _syncingCalibration = true;
-            CalibrationSwitch.IsChecked = !on;
-            _syncingCalibration = false;
-            StatusText.Text = mode == 999 ? WpfStrings.DisplayIccMissing : WpfStrings.DisplayCalibrationFailed;
-        }
-        CalibrationCombo.IsEnabled = true;
-        CalibrationSettingsButton.IsEnabled = true;
-        CalibrationSwitch.IsEnabled = true;
     }
 
     private async void CalibrationCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -11605,6 +11679,8 @@ hasKeyboard = false;
     /// <summary>EC 模式的固件键盘灯效：单区 4 项；白光只有电源/亮度；其它类型无本地灯效。</summary>
     private static (string Effect, string Name)[] EcKeyboardEffects()
     {
+        if (WpfBackend.KeyboardKindOverride == "four")
+            return LightingFacts.VisibleFirmwareKeyboardEffects(2).ToArray();
         if (EcKeyboardSingleZone)
         {
             return LightingFacts.SingleZoneFirmwareKeyboardEffects.ToArray();
@@ -11867,7 +11943,19 @@ hasKeyboard = false;
         if (status != null) Ip3KeyboardBacklightStatus.Text = status;
     }
 
-    internal void RefreshKeyboardLightingSourceUi() => ApplyKeyboardLightingSourceState();
+    internal void RefreshKeyboardLightingSourceUi()
+    {
+        ApplyKeyboardLightingSourceState();
+        _wideWindow?.RefreshKeyboardLightingSourceUi();
+    }
+
+    internal void RefreshKeyboardTypeUi()
+    {
+        InvalidateBackendRefresh();
+        FillKeyboardEffects();
+        RefreshFromBackend();
+        _wideWindow?.RefreshKeyboardLightingSourceUi();
+    }
 
     /// <summary>键盘灯效来源：接管态入口改为打开控制台，原生键盘控件禁用灰显。</summary>
     private void ApplyKeyboardLightingSourceState()
@@ -11882,6 +11970,9 @@ hasKeyboard = false;
             ? WpfStrings.KeyboardLightingSwitching
             : topLapRgb ? WpfStrings.KeyboardLightingSwitchToNative : WpfStrings.KeyboardLightingSwitchToTopLapRgb;
         KeyboardLightingSourceSwitchButton.IsEnabled = !busy;
+        KeyboardLightingConsoleButton.Visibility = topLapRgb && KeyboardLightRow.Visibility != Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
+        KeyboardLightingConsoleButton.IsEnabled = !busy;
         KeyboardLightEditButton.Content = topLapRgb ? WpfStrings.KeyboardLightingOpenConsole : WpfStrings.LightSyncEditButton_Content;
         KeyboardLightEditButton.ToolTip = tip;
         KeyboardLightEditButton.IsEnabled = !busy;
@@ -12629,7 +12720,8 @@ return;
         try
         {
             (bool savedKeyboardOn, bool savedKeyboardExplicit) = _services?.Lighting.LoadChannelPower("Keyboard/Ctrl") ?? (false, false);
-            if (savedKeyboardExplicit && !IsNucLike())
+            if (savedKeyboardExplicit && !IsNucLike()
+                && !MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected)
             {
                 _syncingLighting = true;
                 KeyboardLightSwitch.IsChecked = savedKeyboardOn;
@@ -12949,16 +13041,19 @@ return;
         {
             return;
         }
-        if (IsHidKeyboard() && MROToolkit.Desktop.Services.WpfBackend.rgb != null)
+        if (!MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected)
         {
-            var rgb = WpfBackend.rgb;
-            if (rgb == null) return;
-            rgb.KbPowerSyncFromHardware(false);
-            await Task.Run(rgb.StopCurrentEffect);
-        }
-        else
-        {
-            await SetKeyboardPowerServiceAsync(false);
+            if (IsHidKeyboard() && MROToolkit.Desktop.Services.WpfBackend.rgb != null)
+            {
+                var rgb = WpfBackend.rgb;
+                if (rgb == null) return;
+                rgb.KbPowerSyncFromHardware(false);
+                await Task.Run(rgb.StopCurrentEffect);
+            }
+            else
+            {
+                await SetKeyboardPowerServiceAsync(false);
+            }
         }
         await SetLightPowerServiceAsync("HidLightbar/Ctrl", false);
         await SetLightPowerServiceAsync("HidLightbar_Logo/Ctrl", false);
@@ -13429,6 +13524,11 @@ return;
 
     private async Task<bool> ApplyHidKeyboardAsync(int mode, bool on, bool allowRetry = true, bool showStatus = true)
     {
+        if (MROToolkit.Desktop.Services.TopLapRgbHostService.IsKeyboardLightingTopLapRgbSelected)
+        {
+            Logger.WriteErrorIfChanged("hid-toplaprgb-skip", "[hid-fx] 键盘灯效来源=TopLapRGB ⇒ 跳过 MRT HID 下发");
+            return true;
+        }
         await _hidApplyLock.WaitAsync();
         try
         {

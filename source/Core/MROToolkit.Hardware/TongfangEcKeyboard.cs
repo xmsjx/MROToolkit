@@ -161,35 +161,28 @@ internal static class TongfangEcKeyboard
             seen.Add("HID 枚举异常 " + ex.GetType().Name);
         }
         string hid = seen.Count == 0 ? "无 ITE HID" : string.Join("; ", seen);
-        // 手动纠偏优先，但 HID 类纠偏必须有对应接口在场；没有就忽略并按实测分流。
+        // 手动类型决定界面和通道类型，连接状态由下发入口检查。
         string forcedKind = EcKeyboardLight.ForcedKindName;
-        string forcedNote = "";
         if (forcedKind is "white" or "single" or "four" or "perkey")
         {
-            TongfangEcKeyboardKind? forced = forcedKind switch
+            TongfangEcKeyboardKind forced = forcedKind switch
             {
                 "white" => TongfangEcKeyboardKind.EcWhite,
                 "single" => TongfangEcKeyboardKind.EcSingleZone,
-                "four" => fourZone ? TongfangEcKeyboardKind.HidFourZone : null,
-                _ => perKey ? TongfangEcKeyboardKind.HidPerKey : null
+                "four" => TongfangEcKeyboardKind.HidFourZone,
+                _ => TongfangEcKeyboardKind.HidPerKey
             };
-            if (forced != null)
-            {
-                detail = hid + typeText + " · 手动纠偏=" + forcedKind;
-                return forced.Value;
-            }
-            forcedNote = " · 手动纠偏=" + forcedKind + " 被忽略（无对应 HID）";
-            Logger.WriteErrorIfChanged("kbd-kind-override-" + forcedKind,
-                "[tongfang-ec-kbd] 手动纠偏=" + forcedKind + " 未探测到对应 HID 接口 ⇒ 按实测分流");
+            detail = hid + typeText + " · 手动纠偏=" + forcedKind;
+            return forced;
         }
         if (perKey)
         {
-            detail = hid + typeText + forcedNote;
+            detail = hid + typeText;
             return TongfangEcKeyboardKind.HidPerKey;
         }
         if (fourZone)
         {
-            detail = hid + typeText + forcedNote;
+            detail = hid + typeText;
             return TongfangEcKeyboardKind.HidFourZone;
         }
         //  同方收敛：EC 单区只认「0x766 bit2=1 且 能力位没表明“不是单分区键盘”」。
@@ -198,17 +191,17 @@ internal static class TongfangEcKeyboard
         bool capabilityNotSingle = ecSingleBit && CapabilitySaysNotSingleZone();
         if (ecSingleBit && !capabilityNotSingle)
         {
-            detail = hid + typeText + forcedNote + " · 0x766 bit2=1";
+            detail = hid + typeText + " · 0x766 bit2=1";
             return TongfangEcKeyboardKind.EcSingleZone;
         }
         if (EcKeyboardLight.ReadRegister() >= 0)
         {
-            detail = hid + typeText + forcedNote
+            detail = hid + typeText
                 + (capabilityNotSingle ? " · 0x766 bit2=1 但能力位表明非单分区 ⇒ 不按 EC 单区处理" : " · 0x766 bit2=0")
                 + " · 0x78C 可读";
             return TongfangEcKeyboardKind.EcWhite;
         }
-        detail = hid + typeText + forcedNote + " · EC 不可读";
+        detail = hid + typeText + " · EC 不可读";
         return TongfangEcKeyboardKind.None;
     }
 

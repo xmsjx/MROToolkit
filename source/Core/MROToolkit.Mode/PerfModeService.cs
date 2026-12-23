@@ -1303,27 +1303,7 @@ internal sealed class PerfModeService
 						applyModeState: false);
 					Logger.WriteLineIfChanged("ec-direct-custom-power",
 						"[perfmode] EC 直连自定义功耗墙：" + (ecCustomApplied ? "已应用" : "未应用") + " · " + ecDetail);
-					// NUC/UMI 的风扇曲线由本机风扇表承担：EC 直连没有固件槽，规划器不会生成曲线步骤，
-					// 切到自定义档时在这里按该档存档补写一次，否则只有功耗下发、曲线仍是上一档的。
-					if (ecCustomApplied && hw.IsNucUmiFamily)
-					{
-						MROToolkit.SavedCurveOutcome curveOutcome = MROToolkit.EcFanCurveAutoApply.ApplySavedCurve(mode);
-						Logger.WriteLineIfChanged("ec-direct-custom-fan",
-							"[perfmode] EC 直连自定义风扇曲线（" + mode.Id + "）⇒ "
-							+ (curveOutcome switch
-							{
-								MROToolkit.SavedCurveOutcome.Applied => "已应用",
-								MROToolkit.SavedCurveOutcome.Skipped => "该档未启用曲线，跳过",
-								_ => "未应用"
-							}));
-						// 曲线写了没成功要算进本次下发结果，不能被"功耗已应用"盖过去。
-						if (curveOutcome == MROToolkit.SavedCurveOutcome.Failed)
-						{
-							ecSkippedSteps.Add(new PerfApplyStepOutcome(
-								new PerfApplyStep(PerfApplyStepKind.WriteFanCurve, null, null, 0, true, null, PerfApplyVerify.FanDuty),
-								PerfApplyResult.Failed, "风扇曲线未写入"));
-						}
-					}
+
 				}
 				else
 				{
@@ -1333,6 +1313,12 @@ internal sealed class PerfModeService
 			}
 			foreach (PerfApplyStep step in readOnlyList)
 			{
+                if (mode.IsCustom && ecCustomPowerConfigured && !ecCustomApplied
+                    && step.Kind == PerfApplyStepKind.SwitchBuiltIn)
+                {
+                    ecSkippedSteps.Add(new PerfApplyStepOutcome(step, PerfApplyResult.Failed, "自定义功耗墙未写入，未切换档位"));
+                    continue;
+                }
 				if (step.Kind == PerfApplyStepKind.WriteFirmwareField)
 				{
 					if (mode.IsCustom && !caps.UsesLinkedGpuPower && step.WireKey is "GpuConfigurableTGPTarget" or "GpuDynamicBoost" or "GpuDynamicBoostSwitch")
@@ -1391,22 +1377,21 @@ internal sealed class PerfModeService
 			{
 				outcome = outcome with { Steps = outcome.Steps.Concat(ecSkippedSteps).ToArray() };
 			}
-			if (ecLocalOnly && mode.IsCustom && ecCustomPowerConfigured && !ecCustomApplied && outcome != null)
-			{
-				// 自定义功耗墙没写进去就不能算切档成功，否则档位记忆会记成自定义、回读却仍是内置档。
-				List<PerfApplyStepOutcome> failedSteps = new List<PerfApplyStepOutcome>(outcome.Steps.Count);
-				foreach (PerfApplyStepOutcome item in outcome.Steps)
-				{
-					if (item.Step.Kind == PerfApplyStepKind.SwitchBuiltIn && item.Result != PerfApplyResult.Failed)
-					{
-						failedSteps.Add(new PerfApplyStepOutcome(item.Step, PerfApplyResult.Failed, "自定义功耗墙未写入"));
-						continue;
-					}
-					failedSteps.Add(item);
-				}
-				outcome = outcome with { Steps = failedSteps.ToArray() };
-			}
-			if (ecLocalOnly && mode.IsCustom)
+            if (ecLocalOnly && mode.IsCustom && outcome.ModeSwitched
+                && MROToolkit.Hardware.FanCurve.FanCurveBackendFactory.Resolve(hw) is
+                    MROToolkit.Hardware.FanCurve.FanCurveBackendKind.Ec or MROToolkit.Hardware.FanCurve.FanCurveBackendKind.NucUmi
+                && !MROToolkit.Hardware.EcFanFivePoint.InUse)
+            {
+                MROToolkit.SavedCurveOutcome curve = MROToolkit.EcFanCurveAutoApply.ApplySavedCurve(mode);
+                if (curve != MROToolkit.SavedCurveOutcome.Skipped)
+                {
+                    outcome = outcome with { Steps = outcome.Steps.Append(new PerfApplyStepOutcome(
+                        new PerfApplyStep(PerfApplyStepKind.WriteFanCurve, IsCpuCurve: true),
+                        curve == MROToolkit.SavedCurveOutcome.Applied ? PerfApplyResult.Confirmed : PerfApplyResult.Failed,
+                        curve == MROToolkit.SavedCurveOutcome.Applied ? "已恢复保存的风扇曲线" : "风扇曲线恢复未确认")).ToArray() };
+                }
+            }
+            if (ecLocalOnly && mode.IsCustom)
 			{
 				// EC 直连：显卡超频与功耗由当前设备通道下发。
 				bool hasLocalGpuSettings = mode.Settings.GpuOverclockOn.HasValue
@@ -2047,6 +2032,21 @@ internal sealed class PerfModeService
 		{
 			return;
 		}
+        int startupRequest = Volatile.Read(ref _requestSeq);
+        long startupApply = Interlocked.Read(ref _lastApplyTick);
+        string bootIntentId = PerfModeStore.BootIntentId;
+        if (hw.SupportsGcuControlMode && !MROToolkit.Hardware.TongfangControlModeService.IsEcMode
+            && !await WaitForGcuStartupReadyAsync(hw, startupRequest, startupApply, bootIntentId).ConfigureAwait(false))
+        {
+            return;
+        }
+        if (startupRequest != Volatile.Read(ref _requestSeq)
+            || startupApply != Interlocked.Read(ref _lastApplyTick)
+            || !string.Equals(bootIntentId, PerfModeStore.BootIntentId, StringComparison.Ordinal))
+        {
+            _bootReplayConcluded = true;
+            return;
+        }
 		if (!hw.IsConnected && !hw.IsGcuConnected && !MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !hw.SmuCustomApu)
 		{
 			Logger.WriteLine("[perfmode] 开机重放：后端未就绪 ⇒ 跳过（固件回读=" + hw.OperatingMode + "）");
@@ -2054,7 +2054,6 @@ internal sealed class PerfModeService
 		}
 		_bootReplayConcluded = false;
 		// 意图来源分开记：boot-intent=上次切档落盘的意图；没有意图时才退回当前档记忆。
-		string bootIntentId = PerfModeStore.BootIntentId;
 		string intentId = string.IsNullOrEmpty(bootIntentId) ? PerfModeStore.ActiveModeId : bootIntentId;
 		string intentSource = string.IsNullOrEmpty(bootIntentId) ? "active" : "boot-intent";
 		PerfModeDefinition mode = string.IsNullOrEmpty(intentId) ? null : Find(intentId);
@@ -2074,8 +2073,6 @@ internal sealed class PerfModeService
 			_bootReplayConcluded = true;
 			return;
 		}
-		int startupRequest = Volatile.Read(ref _requestSeq);
-		long startupApply = Interlocked.Read(ref _lastApplyTick);
 		bool gcu = hw.IsGcuConnected;
 		if (gcu && (hw.OperatingMode < 0 || hw.FanStatusVersion == 0))
 		{
@@ -2105,12 +2102,13 @@ internal sealed class PerfModeService
 		long lastApply = Interlocked.Read(ref _lastApplyTick);
 		if (lastApply != 0 && Environment.TickCount64 - lastApply < 10000)
 		{
-			Logger.WriteError("[perfmode] 开机重放：最近 10 秒内已有下发（用户/面板在操作）⇒ 跳过，避免并发覆盖");
+			Logger.WriteLine("[perfmode] 开机重放：最近 10 秒内已有下发（用户/面板在操作）⇒ 跳过，避免并发覆盖");
+			_bootReplayConcluded = true;
 			return;
 		}
 		// 自定义档的固件槽参数重启即丢 ⇒ 强制重写一次；内置档只发档位命令，参数交固件。
 		bool force = mode.IsCustom;
-		Logger.WriteError("[perfmode] 开机重放：意图=" + mode.Id + "（来源=" + intentSource + "） · 当前=" + currentId + " ⇒ 按意图下发");
+		Logger.WriteLine("[perfmode] 开机重放：意图=" + mode.Id + "（来源=" + intentSource + "） · 当前=" + currentId + " ⇒ 按意图下发");
 		PerfApplyOutcome outcome = await ActivateIfCurrentAsync(mode.Id, "boot replay", force, startupRequest).ConfigureAwait(false);
 		bool ok = outcome is { ModeSwitched: true, AnyFailed: false };
 		bool userTookOver = false;
@@ -2140,7 +2138,9 @@ internal sealed class PerfModeService
 		string replayResult = ok
 			? (outcome!.Steps.Count == 0 ? "已选择本机档位，无参数步骤" : "已处理档位恢复")
 			: "档位恢复未完成";
-		Logger.WriteLine($"[perfmode] 开机重放：{replayResult}（意图={mode.Id}）· {outcome?.Describe() ?? "无下发结果"}");
+		string replayLog = $"[perfmode] 开机重放：{replayResult}（意图={mode.Id}）· {outcome?.Describe() ?? "无下发结果"}";
+		if (ok) Logger.WriteLine(replayLog);
+		else Logger.WriteError(replayLog);
 		bool bootRoutingReady = MROToolkit.Hardware.TongfangControlModeService.IsEcMode || hw.IsGcuConnected;
 		// SMU 自定义档由软件管理，固件回报的是当前底档。
 		if (ok && bootRoutingReady && !(mode.IsCustom && hw.SmuCustomApu))
@@ -2149,6 +2149,59 @@ internal sealed class PerfModeService
 			else _ = ReconcileBootModeAfterStartupAsync(mode, hw);
 		}
 	}
+
+    private async Task<bool> WaitForGcuStartupReadyAsync(MechrevoHw hw, int request, long lastApply, string intent)
+    {
+        long deadline = Environment.TickCount64 + 60000;
+        Interlocked.Exchange(ref _bootIntentGuardUntilTick, deadline + 30000);
+        Logger.WriteLine("[perfmode] GCU 启动恢复在后台等待档位状态和风扇表就绪");
+        while (Environment.TickCount64 < deadline)
+        {
+            if (request != Volatile.Read(ref _requestSeq) || lastApply != Interlocked.Read(ref _lastApplyTick)
+                || !string.Equals(intent, PerfModeStore.BootIntentId, StringComparison.Ordinal))
+            {
+                _bootReplayConcluded = true;
+                Logger.WriteLine("[perfmode] GCU 启动等待结束：已有新的档位操作，放弃旧启动重放");
+                return false;
+            }
+            if (!ReferenceEquals(Instance, this) || MROToolkit.Hardware.TongfangControlModeService.IsEcMode)
+            {
+                Logger.WriteLine("[perfmode] GCU 启动等待结束：控制模式已改变");
+                return false;
+            }
+            if (hw.IsGcuConnected)
+            {
+                try
+                {
+                int epoch = hw.GcuConnectionEpoch;
+                long status = hw.FanStatusVersion;
+                long table = hw.FanTableVersion;
+                await hw.Publish("Fan/Control", new Dictionary<string, object> { ["Action"] = "GETSTATUS" }).ConfigureAwait(false);
+                await hw.Publish("Fan/Control", new Dictionary<string, object> { ["Action"] = "GET_FAN_SPEED_CURVE_SETTING" }).ConfigureAwait(false);
+                await hw.WaitForStateAsync(() => hw.GcuConnectionEpoch != epoch
+                    || hw.FanStatusVersion > status && hw.FanTableVersion > table,
+                    TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                if (hw.IsGcuConnected && hw.GcuConnectionEpoch == epoch
+                    && hw.OperatingMode is >= 0 and <= 3 && hw.FanStatusVersion > status && hw.FanTableVersion > table
+                    && hw.CurveName.Length > 0 && (hw.TableName.Length == 0 || hw.TableName == hw.CurveName)
+                    && request == Volatile.Read(ref _requestSeq) && lastApply == Interlocked.Read(ref _lastApplyTick)
+                    && string.Equals(intent, PerfModeStore.BootIntentId, StringComparison.Ordinal))
+                {
+                    Logger.WriteLine($"[perfmode] GCU 启动状态已就绪 epoch={epoch} mode={hw.OperatingMode} table={hw.CurveName}");
+                    return true;
+                }
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteErrorIfChanged("gcu-startup-wait-" + ex.GetType().Name,
+                        "[perfmode] GCU 启动状态请求暂未成功，继续等待：" + ex.GetType().Name);
+                }
+            }
+            await Task.Delay(1000).ConfigureAwait(false);
+        }
+        Logger.WriteError("[perfmode] GCU 启动等待超时：未执行启动重放，保留档位配置");
+        return false;
+    }
 
 	/// <summary>
 	/// 开机重放落地后再对一次账：固件可能在档位写完之后自己把回读值锁存成别的档
@@ -2220,6 +2273,17 @@ internal sealed class PerfModeService
 
 	private string? ResolveCurrentModeId(MechrevoHw hw)
 	{
+		if (MROToolkit.Hardware.TongfangEcControl.IsSoftwareCustomActive(hw)
+			|| MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !hw.IsGcuConnected && hw.UsesNucPerformanceMode
+			&& MROToolkit.Hardware.NucPerformanceMode.TryReadVisualMode(out int nucVisualMode)
+			&& nucVisualMode == 3)
+		{
+			PerfModeDefinition active = Find(ActiveModeId);
+			if ((object)active != null && active.IsCustom)
+			{
+				return active.Id;
+			}
+		}
 		if (hw.UsesWujie16ProWmi && hw.Wujie16ProSoftwareCustomActive)
 		{
 			PerfModeDefinition active = Find(ActiveModeId);
@@ -2925,11 +2989,15 @@ internal sealed class PerfModeService
 			{
 				return;
 			}
-			// 无界 APU 的当前设备自定义档优先于固件回读（无固件档语义）——
+			// 无独立自定义档的 EC 通道使用软件状态，避免内置档回读覆盖当前配置。
+			bool ecCustomActive = MROToolkit.Hardware.TongfangEcControl.IsSoftwareCustomActive(hw)
+				|| MROToolkit.Hardware.TongfangControlModeService.IsEcMode && !hw.IsGcuConnected && hw.UsesNucPerformanceMode
+				&& MROToolkit.Hardware.NucPerformanceMode.TryReadVisualMode(out int nucVisualMode)
+				&& nucVisualMode == 3;
 			bool softwareCustomActive = hw.IsIp3Mold ? hw.Ip3SoftwareCustomActive
 				: hw.IsEmdoorEwmiMachine ? hw.EmdoorSoftwareCustomActive
 				: hw.UsesWujie16ProWmi ? hw.Wujie16ProSoftwareCustomActive
-				: hw.SmuCustomApu;
+				: hw.SmuCustomApu || ecCustomActive;
 			if (softwareCustomActive || hw.UsesBaolongda)
 			{
 				PerfModeDefinition persisted = Find(ActiveModeId);

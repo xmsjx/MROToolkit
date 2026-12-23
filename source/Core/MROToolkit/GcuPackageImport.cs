@@ -62,7 +62,6 @@ internal static class GcuPackageImport
 		if (System.Threading.Interlocked.Exchange(ref _busy, 1) != 0) return;
 		try
 		{
-			ReadOwnBridgePath();
 			await SelectPackageAsync(owner, askConfirm);
 		}
 		catch (Exception ex)
@@ -78,14 +77,15 @@ internal static class GcuPackageImport
 
 	private static string ReadBridgePath()
 	{
-		string path = Helpers.GcuCoexistence.ReadServiceImagePath("GCUBridge")?.Trim().Trim('"') ?? "";
+		string raw = Helpers.GcuCoexistence.ReadServiceImagePath("GCUBridge")?.Trim().Trim('"') ?? "";
+		string path = raw.Length == 0 ? "" : Environment.ExpandEnvironmentVariables(raw);
 		if (path.Length > 0 && (!Path.IsPathFullyQualified(path) || path.Contains('"')
 			|| !string.Equals(Path.GetFileName(path), "GCUBridge.exe", StringComparison.OrdinalIgnoreCase)))
 			throw new InvalidOperationException("无法确认 GCUBridge 的服务路径，已取消导入。\r\n" + path);
 		return path;
 	}
 
-	/// <summary>当前 GCUBridge 服务归属：未安装返回空串；指向 MRT 安装目录内的服务返回其路径；指向其他位置则拒绝导入。</summary>
+	/// <summary>当前 GCUBridge 服务归属：未安装返回空串；指向本程序 GCU 目录返回其路径；指向其他位置则拒绝导入。</summary>
 	private static string ReadOwnBridgePath()
 	{
 		string path = ReadBridgePath();
@@ -94,13 +94,114 @@ internal static class GcuPackageImport
 			return "";
 		}
 		string local = Path.Combine(AppContext.BaseDirectory, "GCU", "AiStoneService", "GCUBridge.exe");
-		if (!string.Equals(path, local, StringComparison.OrdinalIgnoreCase))
+		if (!SamePath(path, local))
 		{
 			throw new InvalidOperationException("检测到其他安装位置的 GCU 服务：\r\n" + path
-				+ "\r\n\r\n导入只支持从压缩包或文件夹导入，以及重新安装 MRT 安装目录内的 GCU，不会接管该服务。"
-				+ "\r\n请先卸载官方控制台，或使用安装器安装。");
+				+ "\r\n\r\n请先退出占用 GCU 的程序后重试。");
 		}
 		return path;
+	}
+
+	private static bool SamePath(string left, string right)
+	{
+		try
+		{
+			return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+		}
+		catch
+		{
+			return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+		}
+	}
+
+	private static bool IsUnderRoot(string path, string root)
+	{
+		try
+		{
+			string rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar)
+				+ Path.DirectorySeparatorChar;
+			return Path.GetFullPath(path).StartsWith(rootFull, StringComparison.OrdinalIgnoreCase);
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// 导入前清理：GCUBridge 服务登记在其他目录时，先用 GCU 卸载脚本清除服务注册表绑定，
+	/// 不删除那个目录的文件；再清理本程序 GCU 目录内的旧 GCU 文件与本地服务。
+	/// </summary>
+	private static async Task<bool> CleanBeforeImportAsync(IWin32Window owner, string baseDir)
+	{
+		string localRoot = Path.Combine(baseDir, "GCU");
+		if (IsServiceBoundElsewhere("GCUBridge", localRoot) || IsServiceBoundElsewhere("GCUService", localRoot))
+		{
+			(bool clearOk, string clearDetail) = await Task.Run(() => ClearOtherBinding(localRoot));
+			string clearLog = string.IsNullOrWhiteSpace(clearDetail)
+				? "无绑定"
+				: clearDetail.Replace(Environment.NewLine, " | ");
+			Logger.WriteError("[gcu-import] 清除其他目录 GCU 服务的注册表绑定：" + clearLog);
+			if (!clearOk)
+			{
+				MessageBox.Show(owner,
+					"清除其他目录 GCU 服务的注册表绑定失败，已取消导入。" + Environment.NewLine + Environment.NewLine
+					+ clearDetail + Environment.NewLine + Environment.NewLine
+					+ "请先退出占用 GCU 的程序后重试。",
+					Strings.GcuImportTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+				return false;
+			}
+		}
+		(bool cleanOk, string localDetail) = await Task.Run(GcuPackageRemoval.RemoveLocalForImport);
+		string localLog = string.IsNullOrWhiteSpace(localDetail)
+			? "无本地 GCU"
+			: localDetail.Replace(Environment.NewLine, " | ");
+		Logger.WriteError("[gcu-import] 导入前清理本地 GCU：" + localLog);
+		if (!cleanOk)
+		{
+			MessageBox.Show(owner,
+				"导入前清理本地 GCU 失败，已取消导入。" + Environment.NewLine + Environment.NewLine
+				+ localDetail + Environment.NewLine + Environment.NewLine
+				+ "请先退出占用 GCU 的程序后重试。",
+				Strings.GcuImportTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+			return false;
+		}
+		return true;
+	}
+
+	private static bool IsServiceBoundElsewhere(string serviceName, string localRoot)
+	{
+		string? raw = Helpers.GcuCoexistence.ReadServiceImagePath(serviceName)?.Trim().Trim('"');
+		if (string.IsNullOrEmpty(raw))
+		{
+			return false;
+		}
+		string path = Environment.ExpandEnvironmentVariables(raw);
+		return path.Length > 0 && !IsUnderRoot(path, localRoot);
+	}
+
+	/// <summary>
+	/// 服务登记在其他目录时仅清除 GCU 的注册表绑定（服务与安装标记）：
+	/// 优先调用随程序附带的 GCU 卸载脚本，脚本不支持时退回内置清理。
+	/// </summary>
+	private static (bool Ok, string Detail) ClearOtherBinding(string localRoot)
+	{
+		string script = Path.Combine(localRoot, "Uninstall-Gcu.ps1");
+		if (!File.Exists(script) || !File.ReadAllText(script).Contains("$ClearBinding", StringComparison.Ordinal))
+		{
+			return GcuPackageRemoval.ClearServiceBinding();
+		}
+		string arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" -TargetDir \"{localRoot}\" -ClearBinding";
+		int exitCode = RunProcess(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"), arguments, null);
+		if (exitCode != 0)
+		{
+			return (false, "GCU 卸载脚本清理失败（exit=" + exitCode + "）");
+		}
+		if (ReadBridgePath().Length > 0)
+		{
+			return (false, "GCU 卸载脚本运行后 GCUBridge 服务仍然存在");
+		}
+		return (true, "已通过 GCU 卸载脚本清除服务注册表绑定");
 	}
 
 	private static async Task SelectPackageAsync(IWin32Window owner, bool askConfirm)
@@ -178,7 +279,7 @@ internal static class GcuPackageImport
 				{
 					source = nested;
 				}
-				else
+				if (source == null)
 				{
 					MessageBox.Show(owner, "请把 GCU 包或已解压的 GCU 目录放进一个名为「GCU」的文件夹后再选它。" +
 						Environment.NewLine + Environment.NewLine +
@@ -277,6 +378,10 @@ internal static class GcuPackageImport
 				MessageBox.Show(owner, "找不到 GCU 安装脚本（{app}\\GCU\\Install-Gcu.ps1）。" + Environment.NewLine +
 					"请使用完整安装包安装一次，或把 GCU\\Install-Gcu.ps1 放回应用目录。",
 					Strings.GcuImportTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+				return;
+			}
+			if (!await CleanBeforeImportAsync(owner, baseDir))
+			{
 				return;
 			}
 			DateTime started = DateTime.UtcNow;

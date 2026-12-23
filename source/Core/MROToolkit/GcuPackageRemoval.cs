@@ -54,6 +54,61 @@ internal static class GcuPackageRemoval
 		return result;
 	}
 
+	/// <summary>GCU 导入前清理本程序目录内的 GCU 服务与载荷；不弹确认框。</summary>
+	internal static (bool Ok, string Detail) RemoveLocalForImport()
+	{
+		return RemoveCore();
+	}
+
+	/// <summary>
+	/// 清除指向其他目录的 GCU 注册表绑定：停止并删除 GCUBridge / GCUService 服务，结束相关进程，
+	/// 删除 HKLM\SOFTWARE\L-Mechrevo 安装标记。不删除其他目录内的文件。
+	/// </summary>
+	internal static (bool Ok, string Detail) ClearServiceBinding()
+	{
+		StringBuilder log = new();
+		bool ok = true;
+		string[] names = new[] { ServiceName, ServiceName2 };
+		foreach (string name in names)
+		{
+			if (!ServiceRegistered(name))
+			{
+				continue;
+			}
+			if (!RunSc("stop " + name, log))
+			{
+				log.AppendLine(name + " 停止未确认，继续按进程处理");
+			}
+		}
+		KillAllGcuProcesses(log);
+		foreach (string name in names)
+		{
+			if (!ServiceRegistered(name))
+			{
+				continue;
+			}
+			if (!RunSc("delete " + name, log))
+			{
+				ok = false;
+				log.AppendLine(name + " 删除失败（需要管理员权限，或被系统占用）");
+			}
+			else if (ServiceRegistered(name))
+			{
+				ok = false;
+				log.AppendLine(name + " 删除后仍然存在");
+			}
+			else
+			{
+				log.AppendLine("已删除服务 " + name);
+			}
+		}
+		if (!RemoveInstallMarker(log))
+		{
+			ok = false;
+		}
+		return (ok, log.ToString().TrimEnd());
+	}
+
 	/// <summary>服务探针结果：不存在 / 属于本程序 / 属于别处 / 查不出来。</summary>
 	private enum ServiceProbe
 	{
@@ -139,6 +194,76 @@ internal static class GcuPackageRemoval
 	private static string GcuRoot()
 	{
 		return Path.Combine(AppContext.BaseDirectory, "GCU");
+	}
+
+	private static bool ServiceRegistered(string name)
+	{
+		try
+		{
+			using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+				"SYSTEM\\CurrentControlSet\\Services\\" + name);
+			return key != null;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	private static void KillAllGcuProcesses(StringBuilder log)
+	{
+		foreach (string name in new[] { "GCUService", "GCUBridge" })
+		{
+			try
+			{
+				foreach (Process process in Process.GetProcessesByName(name))
+				{
+					using (process)
+					{
+						process.Kill();
+						if (process.WaitForExit(5000))
+						{
+							log.AppendLine("已结束进程 " + name + "(" + process.Id + ")");
+						}
+						else
+						{
+							log.AppendLine("进程 " + name + "(" + process.Id + ") 5 秒内未退出");
+						}
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				log.AppendLine("结束进程 " + name + " 失败：" + ex.Message);
+			}
+		}
+	}
+
+	private static bool RemoveInstallMarker(StringBuilder log)
+	{
+		try
+		{
+			using Microsoft.Win32.RegistryKey? software = Microsoft.Win32.Registry.LocalMachine.OpenSubKey("SOFTWARE", writable: true);
+			if (software == null)
+			{
+				return true;
+			}
+			using (Microsoft.Win32.RegistryKey? marker = software.OpenSubKey("L-Mechrevo"))
+			{
+				if (marker == null)
+				{
+					return true;
+				}
+			}
+			software.DeleteSubKeyTree("L-Mechrevo", throwOnMissingSubKey: false);
+			log.AppendLine("已删除安装标记 HKLM\\SOFTWARE\\L-Mechrevo");
+			return true;
+		}
+		catch (Exception ex)
+		{
+			log.AppendLine("删除安装标记失败：" + ex.Message);
+			return false;
+		}
 	}
 
 	private static ServiceProbe ProbeService(string name, string root, out string imagePath)

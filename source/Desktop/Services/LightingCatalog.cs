@@ -10,6 +10,10 @@ namespace MROToolkit.Desktop.Services;
 /// <summary>灯光效果目录（通道效果表 / 颜色数 / 可见 HID 效果），与旧 UI 同序同文案。</summary>
 internal static class LightingCatalog
 {
+    internal static bool SupportsDirection(string topic, string effect) =>
+        topic == LightingTopics.Lightbar && effect == "Wave"
+        && !WpfBackend.MachineUsesUmiLightbar
+        && (IteLightingLocal.HasUsbLightbar || WpfBackend.MachineGcuConnected);
     internal static readonly (string Effect, string Name)[] LightbarEffects =
     {
         ("Single", Strings.EffectSingle),
@@ -267,7 +271,10 @@ internal static class LightingCatalog
     /// <summary>家族 → 效果 → 样式（样式即内部 mode；固件/用户自定义每组项为单样式）。</summary>
     internal static (string Category, HidEffectItem[] Items)[] VisibleHidEffectFamilies(MechrevoHw? hw)
     {
-        bool perKeyHardware = KeyboardChannelPolicy.IsIndependentHidKeyboard(hw) || KeyboardRgb.HasPerKeyHidDevice();
+        bool forcedPerKey = string.Equals(EcKeyboardLight.ForcedKindName, "perkey", StringComparison.Ordinal);
+        bool perKeyHardware = forcedPerKey
+            || KeyboardChannelPolicy.IsIndependentHidKeyboard(hw)
+            || KeyboardRgb.HasPerKeyHidDevice();
         bool singleZone = !perKeyHardware
             && KeyboardFirmwareEffects.IsSingleZoneRgb(hw?.Capabilities.KeyboardType ?? 0);
         if (singleZone)

@@ -3282,28 +3282,28 @@ Continue?</value>
     <value>Startup update checks disabled</value>
   </data>
   <data name="SettingsLogoLightChannel" xml:space="preserve">
-    <value>Logo light channel</value>
+    <value>Logo light type</value>
   </data>
   <data name="SettingsAutoPerDeclaration" xml:space="preserve">
     <value>Auto (per declaration)</value>
   </data>
   <data name="SettingsECLidLogo" xml:space="preserve">
-    <value>EC (lid logo)</value>
+    <value>Icon logo</value>
   </data>
   <data name="SettingsUSBHIDLogo" xml:space="preserve">
-    <value>USB (HID logo)</value>
+    <value>Lettering logo</value>
   </data>
   <data name="SettingsLogoEcHint" xml:space="preserve">
-    <value>Force EC channel (0x7AB/0x78C/0x7C5). Shares the commit bit with keyboard backlight.</value>
+    <value>Icon logo, forces EC channel (0x7AB/0x78C/0x7C5). Shares the commit bit with keyboard backlight.</value>
   </data>
   <data name="SettingsLogoHidHint" xml:space="preserve">
-    <value>Force USB HID channel (requires USB 7001/7000 logo).</value>
+    <value>Lettering logo, forces USB HID channel (requires USB 7001/7000 logo).</value>
   </data>
   <data name="SettingsLogoAutoHint" xml:space="preserve">
     <value>Resolved from declaration and local evidence; no command is sent when unsupported.</value>
   </data>
   <data name="SettingsLogoChannelPrefix" xml:space="preserve">
-    <value>Logo channel set to </value>
+    <value>Logo type set to </value>
   </data>
   <data name="SettingsPawnRestartRequired" xml:space="preserve">
     <value>PawnIO installed. Restart Windows to finish.</value>
@@ -3361,4 +3361,10 @@ Continue?</value>
   </data>
   <data name="SettingsOpenUserConfigFolder" xml:space="preserve"><value>Open user configuration folder</value></data>
   <data name="SettingsOpenUserConfigFolderFailed" xml:space="preserve"><value>Failed to open user configuration folder: </value></data>
+  <data name="ArgusHardwareReference" xml:space="preserve">
+    <value>Ray-lea/Argus — Windows CPU frequency counter reference (AGPL-3.0)</value>
+  </data>
+  <data name="LightingDirection" xml:space="preserve"><value>Direction</value></data>
+  <data name="LightingLeftRight" xml:space="preserve"><value>Left to right</value></data>
+  <data name="LightingRightLeft" xml:space="preserve"><value>Right to left</value></data>
 </root>

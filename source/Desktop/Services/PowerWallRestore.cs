@@ -50,6 +50,12 @@ internal static class PowerWallRestore
 	{
 		try
 		{
+            if (!WpfBackend.TongfangEcActive || WpfBackend.MachineGcuConnected)
+            {
+                LastDetail = "local EC restore is not active";
+                Logger.WriteLine("[power-wall] startup restore skipped: " + LastDetail);
+                return false;
+            }
 			if (!HasSaved())
 			{
 				LastDetail = "no saved power walls";

@@ -137,6 +137,76 @@ public class CorePolicyTests
     }
 
     [Theory]
+    [InlineData(0, 25)]
+    [InlineData(25, 50)]
+    [InlineData(50, 75)]
+    [InlineData(75, 100)]
+    [InlineData(100, 0)]
+    [InlineData(30, 50)]
+    public void NucX15KeyboardBrightnessCyclesThroughFiveLevels(int current, int expected)
+    {
+        Assert.Equal(expected, NucKeyboardLighting.NextX15BrightnessPercent(current));
+        Assert.True(NucKeyboardLighting.IsX15BrightnessCycleCode(185));
+        Assert.False(NucKeyboardLighting.IsX15BrightnessCycleCode(178));
+    }
+
+    [Fact]
+    public void MicrophoneComMethodsPreserveNativeHResult()
+    {
+        var interfaces = new[]
+        {
+            typeof(MROToolkit.Helpers.IMMDeviceEnumerator),
+            typeof(MROToolkit.Helpers.IMMDeviceCollection),
+            typeof(MROToolkit.Helpers.IMMDevice),
+            typeof(MROToolkit.Helpers.IAudioEndpointVolume)
+        };
+        foreach (var type in interfaces)
+        {
+            foreach (var method in type.GetMethods())
+            {
+                Assert.True((method.MethodImplementationFlags
+                    & System.Reflection.MethodImplAttributes.PreserveSig) != 0, method.Name);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("LeftRight", "LeftRight")]
+    [InlineData("RightLeft", "RightLeft")]
+    [InlineData("invalid", "None")]
+    public void LightingDirectionLoadsKnownValues(string saved, string expected)
+    {
+        var settings = LightingSettingsStore.ParseLines(new[] { "direction=" + saved }, "Wave");
+        Assert.Equal(expected, settings.Direction);
+        Assert.Equal("None", LightingSettingsStore.ParseLines(Array.Empty<string>(), "Wave").Direction);
+    }
+
+    [Theory]
+    [InlineData(1000, 2000, true)]
+    [InlineData(1000, 9000, true)]
+    [InlineData(1000, 9001, false)]
+    [InlineData(0, 2000, false)]
+    [InlineData(2000, 2000, false)]
+    [InlineData(2000, 1000, false)]
+    public void CpuFrequencySamplerRejectsStaleOrMissingCounterBaselines(long previousTick, long now, bool expected)
+    {
+        Assert.Equal(expected, CpuFrequencySampler.IsFreshInterval(previousTick, now, 8000));
+    }
+
+    [Theory]
+    [InlineData(3070.4, 3070)]
+    [InlineData(12000, 12000)]
+    [InlineData(12001, null)]
+    [InlineData(0, null)]
+    [InlineData(-1, null)]
+    [InlineData(double.NaN, null)]
+    [InlineData(double.PositiveInfinity, null)]
+    public void CpuFrequencySamplerValidatesDirectWindowsMhz(double mhz, int? expected)
+    {
+        Assert.Equal(expected, CpuFrequencySampler.ValidateActualMhz(mhz));
+    }
+
+    [Theory]
     [InlineData(0x00, 0x00, 1)]
     [InlineData(0x40, 0x00, 1)]
     [InlineData(0xA0, 0x00, 0)]

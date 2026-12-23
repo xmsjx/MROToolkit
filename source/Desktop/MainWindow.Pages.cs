@@ -151,6 +151,7 @@ public partial class MainWindow
         LightingIdlePanel = _lightingView.LightingIdlePanel;
         LightingCardsGrid = _lightingView.LightingCardsGrid;
         LightingHost.Content = _lightingView;
+        AdoptWideTopLapRgbConsoleIfAvailable();
         BuildLightingCards();
         WireLightingEvents();
     }
@@ -530,11 +531,9 @@ public partial class MainWindow
                 _displayModes.Clear();
                 break;
             case "lighting":
-                foreach (DispatcherTimer timer in _lightCardApplyTimers) timer.Stop();
-                _lightCardApplyTimers.Clear();
-                foreach (LightEditorWindow editor in _inlineLightEditors) editor.Close();
-                _inlineLightEditors.Clear();
-                if (_inlineLightEditorWindow != null) { _inlineLightEditorWindow.Close(); _inlineLightEditorWindow = null; }
+                ReleaseLightingEditors();
+                DisposeWideTopLapRgbEmbeddedWebView();
+                _wideTopLapRgbPageHooked = false;
                 LightingHost.Content = null;
                 _lightingView = null;
                 LightingPage = null!;

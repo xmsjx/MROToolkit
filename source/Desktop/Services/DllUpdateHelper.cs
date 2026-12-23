@@ -80,6 +80,9 @@ internal static class DllUpdateHelper
                 try { if (File.Exists(backup)) File.Delete(backup); } catch { }
                 if (File.Exists(target)) File.Move(target, backup);
                 applied.Add((target, backup));
+                // 更新包可能新增子目录（如 TopLapRgb\、runtimes\win-x64\native\），复制前先建好目标目录。
+                string? targetDir = Path.GetDirectoryName(target);
+                if (!string.IsNullOrEmpty(targetDir)) Directory.CreateDirectory(targetDir);
                 File.Copy(source, target, overwrite: true);
                 VerifyFile(target, expectedSize, expectedSha, rel);
                 Log("已替换：" + rel);

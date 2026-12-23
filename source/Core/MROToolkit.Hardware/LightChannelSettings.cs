@@ -2,6 +2,7 @@ namespace MROToolkit.Contracts;
 
 internal readonly record struct LightChannelSettings(string Effect, int Light, int Speed, int ColorArgb, bool PowerOn, int[]? ManualIndexes = null, int BreathingIndex = 1, int MonochromeIndex = 4, bool UsePresetColor = false, bool PowerExplicit = false, int[] MixColors = null, int BrightnessPct = -1)
 {
+    internal string Direction { get; init; } = "None";
 	/// <summary>
 	/// 重放用亮度百分比：有精确值（0..100）就用它，否则按档位折算成 0/25/50/75/100。
 	/// <para> HID 单键键盘亮度是连续的；EC/白色背光只有档位，靠这里统一折算。</para>

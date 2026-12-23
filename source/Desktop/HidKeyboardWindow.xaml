@@ -92,8 +92,7 @@
                 <Slider x:Name="SpeedSlider" Grid.Column="1" Style="{StaticResource RoundSlider}" Minimum="1" Maximum="10" Value="5" ValueChanged="Speed_Changed" />
                 <TextBlock x:Name="SpeedText" Grid.Column="2" Text="5" TextAlignment="Right" VerticalAlignment="Center" />
             </Grid>
-            <Expander x:Name="MoreExpander" Header="更多" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8">
-                <StackPanel Margin="0,8,0,0">
+            <StackPanel>
             <Grid x:Name="AngleRow" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="90" /><ColumnDefinition Width="*" /><ColumnDefinition Width="56" /></Grid.ColumnDefinitions>
                 <TextBlock Text="{x:Static loc:WpfStrings.HidKeyboardWindow_Text_2}" VerticalAlignment="Center" />
@@ -158,8 +157,7 @@
             </Grid>
             <CheckBox x:Name="ExtraCheck" Content="{x:Static loc:WpfStrings.ExtraCheck_Content}" Style="{StaticResource HeaderSwitch}" Margin="0,0,0,8" />
             <CheckBox x:Name="RandomCheck" Content="随机颜色" Style="{StaticResource HeaderSwitch}" Margin="0,0,0,8" Visibility="Collapsed" />
-                </StackPanel>
-            </Expander>
+            </StackPanel>
             <Button x:Name="CustomFrameEditButton" Content="编辑自定义画面…" Style="{StaticResource FlatButton}"
                     HorizontalAlignment="Left" Click="CustomFrameEdit_Click" Margin="0,0,0,8" Visibility="Collapsed" />
             <Button x:Name="CustomEffectEditButton" Content="编辑自定义灯效…" Style="{StaticResource FlatButton}"
@@ -171,7 +169,6 @@
         </StackPanel>
         <Grid Grid.Row="6" Margin="0,10,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="{x:Static loc:WpfStrings.ApplyButton_Content}" Style="{StaticResource FlatButton}" Click="Apply_Click" Margin="0,0,8,0" />
                 <Button Content="{x:Static loc:WpfStrings.CpuTuningWindow_Content}" Style="{StaticResource FlatButton}" Click="Close_Click" />
             </StackPanel>
         </Grid>
