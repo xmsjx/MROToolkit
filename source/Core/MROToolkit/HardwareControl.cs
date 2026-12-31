@@ -1539,10 +1539,14 @@ public static class HardwareControl
 						gpuTempFilled = true;
 					}
 				}
-				if (!gpuTempFilled && nvidia.Awake && facadeIsOurs && hw.GpuTemp > 0
-					&& Environment.TickCount64 - _gpuTempExternalGoodTick <= GpuTempKeepAliveLimitMs)
+				// 独显休眠（Optimus 省电）/ 刚被唤醒时没有任何来源会给出 GPU 温度：
+				//   · 原条件要求 nvidia.Awake ⇒ 独显一睡就判「三个来源都没给值」，醒来读到值又判「已恢复」
+				//     ⇒ 空闲时日志随独显睡/醒来回翻转，界面在数值与「—」之间闪；
+				//   · 独显休眠期间沿用最后一次有效读数，不设 30s 上限（醒来后首拍读不到也先沿用）。
+				if (!gpuTempFilled && facadeIsOurs && hw.GpuTemp > 0
+					&& (_preferIntegratedGpu || Environment.TickCount64 - _gpuTempExternalGoodTick <= GpuTempKeepAliveLimitMs))
 				{
-					//  LHM/NVML 都还没就绪 ⇒ 沿用 nvidia-smi 早期来源写的那个值
+					//  LHM/NVML 都还没就绪 ⇒ 沿用上一次外部来源写的那个值
 					//   ⇒ 冷启动那 31 秒不再显示「—」（ 值是真的、来源已在日志里记明 ）
 					gpuTemp = hw.GpuTemp;
 					gpuTempFilled = true;
@@ -2379,17 +2383,18 @@ public static class HardwareControl
 			|| Program.hw?.DgpuEverPresent == true);
 		if (preferIntegrated != _preferIntegratedGpu)
 		{
-			gpuTemp = 0;
+			// GPU 温度不清零、_gpuTempExternalGoodTick 也不重置：独显休眠/唤醒切换期间
+			// 由 ApplySensorPriority 沿用最后一次有效读数（见那里的「独显休眠」沿用分支），
+			// 否则每睡一次就把缓存丢掉并打一条「三个来源都没给值」，醒来再打一条「已恢复」。
 			gpuCoreFreq = gpuMemoryClockMhz = 0;
 			gpuUsage = null;
 			gpuPower = null;
 			vramUsedMb = vramUsage = null;
 			_integratedGpuUsageSampler = null;
-			Interlocked.Exchange(ref _gpuTempExternalGoodTick, 0L);
 			_preferIntegratedGpu = preferIntegrated;
 		}
 		if (_preferIntegratedGpu)
-			gpuTemp = gpuCoreFreq = 0;
+			gpuCoreFreq = 0;
 
 		RefreshGpuTempFromNvmlWhenNoVendor(nvidia);
 		if (_localSamplingQuarantined)
