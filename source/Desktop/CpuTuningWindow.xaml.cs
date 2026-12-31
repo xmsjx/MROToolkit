@@ -1887,8 +1887,10 @@ public partial class CpuTuningWindow : Window
     {
         _gpuSlotPreview = null;
         _gpuTuningDraftLoaded = false;
-        GpuVfFullRangeToggle.IsChecked = false;
-        GpuVfEditor.SetFullRange(false);
+        // 实时模式默认开放全部可调范围（全段可调）；原先默认关闭时，若用户直接点"应用曲线"，
+        // 低电压段（<700mV）会按 fullRange=false 被冻结，且保存下来的 full_range=0 会让以后也无法编辑。
+        GpuVfFullRangeToggle.IsChecked = true;
+        GpuVfEditor.SetFullRange(true);
         GpuVfEditor.SetPoints(Array.Empty<NvapiVfPoint>());
         ClearGpuVfSlotSelection();
         LoadGpuTuningValues();
@@ -2008,7 +2010,9 @@ public partial class CpuTuningWindow : Window
                 int liveCore = WpfBackend.EffectiveGpuCoreClockOffset;
                 int liveMemory = WpfBackend.EffectiveGpuMemoryClockOffset;
                 core = liveCore >= 0 ? liveCore : core;
-                memory = liveMemory >= 0 ? liveMemory : memory;
+                // 独显处于 Optimus 休眠时，实时回读取不到值会返回 0（而非负数）；
+                // 这里仅当实时值非 0 时才覆盖配置值，避免把已保存的显存偏移显示成 0。
+                memory = liveMemory != 0 ? liveMemory : memory;
             }
             GpuCoreOffsetSlider.Value = Math.Clamp(core, GpuCoreOffsetSlider.Minimum, GpuCoreOffsetSlider.Maximum);
             GpuMemoryOffsetSlider.Value = Math.Clamp(memory, GpuMemoryOffsetSlider.Minimum, GpuMemoryOffsetSlider.Maximum);
