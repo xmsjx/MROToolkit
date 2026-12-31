@@ -2065,8 +2065,12 @@ public static class HardwareControl
 		{
 			return false;
 		}
+		// 以 MechrevoHw 维护的来源标记为准（外部写回置位 · 厂商推送清零）。
+		// 旧实现用「hw.GpuTemp == 程序上次写入值」推断归属：外部来源写的值一旦与厂商值
+		// 相同（例如两边都 62℃），这个值会被永久判成「厂商值」⇒ 厂商分支进不去，
+		// 外部来源也给不出新值 ⇒ 每秒在「三个来源都没给值 ⇒ 显示 —」与「已恢复」之间抖动。
 		int written = Volatile.Read(ref _gpuTempFacadeWritten);
-		return written > 0 && hw.GpuTemp == written;
+		return written > 0 && hw.GpuTempFromExternal && hw.GpuTemp == written;
 	}
 
 	/// <summary>

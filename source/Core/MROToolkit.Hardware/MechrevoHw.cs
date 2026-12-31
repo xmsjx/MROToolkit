@@ -402,6 +402,14 @@ public partial class MechrevoHw : IDisposable
 
 	public int GpuTemp { get; private set; }
 
+	// GpuTemp 的来源标记：1 = 外部来源（LHM/NVML/nvidia-smi）经 MarkExternalGpuTemp 写回，
+	// 0 = 厂商推送（OnSystemGpuInfo）。
+	// 用途：HardwareControl 需要区分「门面值是不是程序自己写的」—— 用数值相等去猜会在
+	// 外部值与厂商值碰巧相同时误判（两边都 62℃），厂商分支被挡、外部来源也被拦。
+	private int _gpuTempExternal;
+
+	internal bool GpuTempFromExternal => Volatile.Read(ref _gpuTempExternal) != 0;
+
 	public int CpuUsage { get; private set; }
 
 	public int GpuUsage { get; private set; }
@@ -3536,6 +3544,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 			return; //  无效值不写、也不打时间戳（ 免得把「—」变成假的有效 ）
 		}
 		GpuTemp = celsius;
+		Interlocked.Exchange(ref _gpuTempExternal, 1);
 		Interlocked.Exchange(ref _gpuInfoReceivedAt, Environment.TickCount64);
 	}
 
@@ -10209,6 +10218,7 @@ private bool IsLighbar4Lightbar => !string.IsNullOrWhiteSpace(LightbarStatusType
 	private void OnSystemGpuInfo(JObject o)
 	{
 		GpuTemp = Int(o, "GpuTemperature");
+		Interlocked.Exchange(ref _gpuTempExternal, 0);
 		GpuUsage = Int(o, "GpuUsage");
 		GpuCoreFreq = Int(o, "GpuCoreFreq");
 		VramUsedMb = Int(o, "GpuMem");

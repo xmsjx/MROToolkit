@@ -271,15 +271,118 @@ public static class NvapiVfCurve
                 return false;
             }
             bool fullRange = AppConfig.Is(StartupFullRangeKey);
-            bool ok = ApplyPoints(points, fullRange, out _, out detail);
+            // 写 Pstates20（P0 偏移）会重置 VF 控制表 ⇒ 显存偏移必须先写、曲线最后下发，
+            // 否则显存偏移会把刚写好的曲线冲掉（曲线模式下核心偏移为 0，只带显存偏移）。
+            int memoryMhz = GpuTuningConfig.MemoryOffsetMhz;
+            bool memoryOk = true;
+            if (memoryMhz != 0)
+            {
+                memoryOk = NvapiPStates.TrySetP0Offsets(0, memoryMhz, out _, out int appliedMemory);
+                Logger.WriteLine("[gpu-vf] startup memory offset=" + memoryMhz + "MHz · applied=" + memoryOk
+                    + " · readback=" + appliedMemory + "MHz" + (memoryOk ? "" : " · " + NvapiPStates.LastError));
+            }
+            bool ok = ApplyPointsTolerant(points, fullRange, out detail);
+            if (!memoryOk) detail += "（显存偏移开机应用失败）";
             Logger.WriteLine("[gpu-vf] startup auto-apply success=" + ok + " · " + detail);
-            return ok;
+            return ok && memoryOk;
         }
         catch (Exception ex)
         {
             detail = "读取已保存曲线失败：" + ex.Message;
             Logger.WriteLine("[gpu-vf] startup auto-apply failed: " + detail);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// 按当前驱动上报的基线重推已保存曲线（开机重放用）。
+    /// 每次开机驱动读到的 VF 基线（各电压点的 stock 频率）可能小幅漂移，严格基线比对会整条曲线
+    /// 以「曲线基线已变化，请重新读取」失败回退原厂；这里按电压锚点匹配保存点，
+    /// 以保存的偏移量为准在当前基线上重算频率，写后逐点回读确认。
+    /// </summary>
+    internal static bool ApplyPointsTolerant(IReadOnlyList<NvapiVfPoint> saved, bool fullRange, out string detail)
+    {
+        lock (Gate)
+        {
+            detail = "";
+            if (GpuTuningConfig.CoreOcActive)
+            {
+                detail = "显卡核心超频启用中，显卡电压曲线不可用";
+                return false;
+            }
+            if (!Open(out detail)) return false;
+            if (!ReadBuffers(out byte[] status, out byte[] control))
+            {
+                detail = "NVAPI VF 曲线读取失败";
+                return false;
+            }
+            List<NvapiVfPoint> current = ParsePoints(status, control);
+            if (current.Count < 8)
+            {
+                detail = "有效 VF 锚点不足";
+                return false;
+            }
+            Dictionary<int, NvapiVfPoint> savedByVoltage = new();
+            foreach (NvapiVfPoint p in saved) savedByVoltage[p.VoltageMv] = p;
+
+            byte[] backup = (byte[])control.Clone();
+            NvapiVfPoint[] normalized = new NvapiVfPoint[current.Count];
+            bool changed = false;
+            for (int i = 0; i < current.Count; i++)
+            {
+                NvapiVfPoint cur = current[i];
+                if (i == 0 || (!fullRange && (cur.VoltageMv < 700 || cur.VoltageMv > 1250))
+                    || !savedByVoltage.TryGetValue(cur.VoltageMv, out NvapiVfPoint? savedPoint) || savedPoint == null)
+                {
+                    // 首个锚点只读 · 低电压段在非全段模式下保持原样 · 当前基线里找不到的电压锚点不动。
+                    normalized[i] = cur;
+                    continue;
+                }
+                int stock = cur.FrequencyMhz - cur.DeltaMhz;
+                // 以保存的偏移量为准（而非绝对频率目标）：基线漂移时同一份偏移依然成立。
+                int frequency = Math.Max(stock + savedPoint.DeltaMhz, normalized[i - 1].FrequencyMhz);
+                int delta = frequency - stock;
+                long deltaKhz = (long)delta * 1000;
+                if (frequency <= 0 || deltaKhz < int.MinValue || deltaKhz > int.MaxValue)
+                {
+                    detail = "保存的曲线点位无效";
+                    return false;
+                }
+                normalized[i] = new NvapiVfPoint(cur.VoltageMv, frequency, delta);
+                if (delta == cur.DeltaMhz) continue;
+                changed = true;
+                WriteInt32(control, 100 + (i - 1) * 36 + 24, (int)deltaKhz);
+            }
+            if (!changed)
+            {
+                detail = "曲线已与保存点位一致";
+                return true;
+            }
+            if (!Call(IdSetControl, control))
+            {
+                WriteControl(backup);
+                detail = "NVAPI VF 曲线写入失败，已尝试恢复";
+                return false;
+            }
+            byte[] readback = CreateBuffer(ControlSize, control);
+            bool confirmed = Call(IdGetControl, readback);
+            for (int i = 1; confirmed && i < current.Count; i++)
+            {
+                int offset = 100 + (i - 1) * 36 + 24;
+                confirmed = ReadInt32(control, offset) == ReadInt32(readback, offset);
+            }
+            if (!confirmed)
+            {
+                WriteControl(backup);
+                detail = "VF 曲线回读未确认，已尝试恢复";
+                return false;
+            }
+            AppConfig.Set("gpu_vf_curve_enabled", 1);
+            AppConfig.Set(StartupPointsKey, JsonSerializer.Serialize(normalized));
+            AppConfig.Set(StartupFullRangeKey, fullRange ? 1 : 0);
+            AppConfig.Flush();
+            detail = "VF 曲线已按当前基线重推并回读确认";
+            return true;
         }
     }
 

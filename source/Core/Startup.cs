@@ -385,9 +385,19 @@ public class Startup
 		return ShouldReportAutostartFailure(startupEnabled, register());
 	}
 
+	// 登录阶段是开机回放的关键路径：任务默认 BelowNormal，会被其它登录项挤到后面。
+	private const ProcessPriorityClass StartupTaskPriority = ProcessPriorityClass.AboveNormal;
+
+	private static bool IsStartupPriorityHighEnough(ProcessPriorityClass priority)
+	{
+		return priority is ProcessPriorityClass.AboveNormal or ProcessPriorityClass.High or ProcessPriorityClass.RealTime;
+	}
+
 	internal static StartupTaskPlan GetUserStartupTaskPlan()
 	{
-		return new StartupTaskPlan(TimeSpan.FromSeconds(10L), 3, TimeSpan.FromMinutes(1L));
+		// 登录后立即触发（原为延迟 10 秒）：开机后 EC 复位，自定义风扇表/功耗墙依赖启动回放重新写入，
+		// 延迟越长，固件默认风扇表的占空窗口越长。
+		return new StartupTaskPlan(TimeSpan.Zero, 3, TimeSpan.FromMinutes(1L));
 	}
 
 	internal static TaskRunLevel GetUserStartupTaskRunLevel()
@@ -417,7 +427,7 @@ public class Startup
 		bool flag4 = flag3;
 		if ((((flag | flag2) && definition.Principal.LogonType == TaskLogonType.InteractiveToken) & flag4) && definition.Settings.RestartCount >= plan.RestartCount && definition.Settings.RestartInterval >= plan.RestartInterval)
 		{
-			return definition.Settings.StartWhenAvailable;
+			return definition.Settings.StartWhenAvailable && IsStartupPriorityHighEnough(definition.Settings.Priority);
 		}
 		return false;
 	}
@@ -446,6 +456,8 @@ public class Startup
 		definition.Settings.DisallowStartIfOnBatteries = false;
 		definition.Settings.ExecutionTimeLimit = TimeSpan.Zero;
 		definition.Settings.StartWhenAvailable = true;
+		// 登录阶段是开机回放的关键路径：默认 BelowNormal(7) 会被其它登录项挤到后面。
+		definition.Settings.Priority = StartupTaskPriority;
 		definition.Settings.RestartCount = userStartupTaskPlan.RestartCount;
 		definition.Settings.RestartInterval = userStartupTaskPlan.RestartInterval;
 	}
