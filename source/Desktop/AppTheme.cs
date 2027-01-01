@@ -148,6 +148,7 @@ internal static class AppTheme
         resources["AccentBrush"] = new SolidColorBrush(color);
         ApplyToggleAccent(resources, color);
         ApplySliderAccent(resources, color);
+        ApplyPerformanceModeBrushes(resources, color);
         if (IconMode != "default")
         {
             ImageSource icon = BuildAccentIcon(UsesCustomIcon ? IconColor(color) : color);
@@ -171,6 +172,7 @@ internal static class AppTheme
         resources["AccentBrush"] = new SolidColorBrush(accent);
         ApplyToggleAccent(resources, accent);
         ApplySliderAccent(resources, accent);
+        ApplyPerformanceModeBrushes(resources, accent);
         ApplyFormControlTheme(resources, dark);
         if (IconMode != "default")
         {
@@ -200,6 +202,8 @@ internal static class AppTheme
         if (IsRhine)
         {
             resources["CardCornerRadius"] = new CornerRadius(12);
+            resources["MiniCardCornerRadius"] = new CornerRadius(10);
+            resources["DockCornerRadius"] = new CornerRadius(12);
             resources["CardBorderThickness"] = new Thickness(0.8);
             resources["SwitchTrackRadius"] = 4.0;
             resources["SwitchKnobRadius"] = 2.5;
@@ -214,6 +218,8 @@ internal static class AppTheme
         }
 
         resources["CardCornerRadius"] = new CornerRadius(16);
+        resources["MiniCardCornerRadius"] = new CornerRadius(14);
+        resources["DockCornerRadius"] = new CornerRadius(20);
         resources["CardBorderThickness"] = new Thickness(1);
         resources["SwitchTrackRadius"] = 10.0;
         resources["SwitchKnobRadius"] = 10.0;
@@ -383,7 +389,15 @@ internal static class AppTheme
         SolidColorBrush brush = new(color);
         SolidColorBrush pointerOver = new(color) { Opacity = 0.9 };
         SolidColorBrush pressed = new(color) { Opacity = 0.8 };
-        resources["SegmentCheckedBackgroundBrush"] = new SolidColorBrush(color) { Opacity = 0.16 };
+        if (IsRhine)
+        {
+            Color surface = IsDark ? Color.FromRgb(0x19, 0x1F, 0x29) : Color.FromRgb(0xFC, 0xFA, 0xF4);
+            resources["SegmentCheckedBackgroundBrush"] = new SolidColorBrush(Mix(surface, color, IsDark ? 0.20 : 0.16));
+        }
+        else
+        {
+            resources["SegmentCheckedBackgroundBrush"] = new SolidColorBrush(color) { Opacity = 0.16 };
+        }
         resources["ToggleSwitchFillOn"] = brush;
         resources["ToggleSwitchFillOnPointerOver"] = pointerOver;
         resources["ToggleSwitchFillOnPressed"] = pressed;
@@ -392,6 +406,28 @@ internal static class AppTheme
         resources["ToggleSwitchStrokeOnPressed"] = pressed;
         resources["CheckBoxCheckedHoverBrush"] = new SolidColorBrush(color) { Opacity = 0.9 };
         resources["CheckBoxCheckedPressedBrush"] = new SolidColorBrush(color) { Opacity = 0.8 };
+    }
+
+    private static void ApplyPerformanceModeBrushes(ResourceDictionary resources, Color accent)
+    {
+        if (IsRhine)
+        {
+            SolidColorBrush unified = new(accent);
+            unified.Freeze();
+            resources["PerformanceSilentBrush"] = unified;
+            resources["PerformanceBalancedBrush"] = unified;
+            resources["PerformanceTurboBrush"] = unified;
+            resources["PerformanceSilentTurboBrush"] = unified;
+            resources["PerformanceExtremeBrush"] = unified;
+            resources["PerformanceCustomBrush"] = unified;
+            return;
+        }
+        resources["PerformanceSilentBrush"] = Brush("#22C55E");
+        resources["PerformanceBalancedBrush"] = Brush("#3B82F6");
+        resources["PerformanceTurboBrush"] = Brush("#EF4444");
+        resources["PerformanceSilentTurboBrush"] = Brush("#FB923C");
+        resources["PerformanceExtremeBrush"] = Brush("#F97316");
+        resources["PerformanceCustomBrush"] = Brush("#A78BFA");
     }
 
     private static void ApplySliderAccent(ResourceDictionary resources, Color color)
@@ -534,13 +570,13 @@ internal static class AppTheme
         double buttonOpacity = Math.Clamp(AppConfig.Get(prefix + "_button_opacity", 60), 0, 100) / 100.0;
         if (IsRhine)
         {
-            buttonOpacity = Math.Max(0.86, buttonOpacity);
+            buttonOpacity = Math.Max(0.96, buttonOpacity);
         }
         var normal = Brush(IsRhine
-            ? (IsDark ? "#131820" : "#F4F1EA")
+            ? (IsDark ? "#191F29" : "#FCFAF4")
             : (IsDark ? "#404040" : "#E1E4E8"));
         var hover = Brush(IsRhine
-            ? (IsDark ? "#232C3A" : "#EAE5DA")
+            ? (IsDark ? "#232C3A" : "#EFEAE0")
             : (IsDark ? "#494949" : "#CFD4DA"));
         var header = Brush(IsRhine
             ? (IsDark ? "#191F29" : "#FCFAF4")

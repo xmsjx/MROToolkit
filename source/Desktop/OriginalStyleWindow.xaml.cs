@@ -7920,12 +7920,31 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
     private const string LightingOpenConfigKey = "group_lighting_open";
     private const string LiquidOpenConfigKey = "group_lc_open";
 
+    private const string ScreenColorOpenConfigKey = "group_screen_color_open";
+
     private void ApplySectionCollapseStates()
     {
         bool lighting = !AppConfig.Exists(LightingOpenConfigKey) || AppConfig.Is(LightingOpenConfigKey);
         bool liquid = !AppConfig.Exists(LiquidOpenConfigKey) || AppConfig.Is(LiquidOpenConfigKey);
+        bool screenColor = AppConfig.Is(ScreenColorOpenConfigKey);
+        if (ScreenColorHeaderText != null)
+        {
+            ScreenColorHeaderText.Text = WpfStrings.L("色彩与校色", "Color & calibration");
+        }
         SetSectionExpanded(LightingBody, LightingArrow, lighting);
         SetSectionExpanded(LiquidBody, LiquidArrow, liquid);
+        if (ScreenColorBody != null && ScreenColorArrow != null)
+        {
+            SetSectionExpanded(ScreenColorBody, ScreenColorArrow, screenColor);
+        }
+    }
+
+    private void ScreenColorHeader_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (ScreenColorBody != null && ScreenColorArrow != null)
+        {
+            ToggleSection(ScreenColorBody, ScreenColorArrow, ScreenColorOpenConfigKey);
+        }
     }
 
     private static void SetSectionExpanded(StackPanel body, TextBlock arrow, bool expanded)

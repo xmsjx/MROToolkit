@@ -128,7 +128,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="34" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="14" />
+                <RowDefinition Height="8" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -159,7 +159,7 @@
             </Grid>
 
             <!-- 顶栏 -->
-            <Grid Grid.Row="1" Margin="16,10,16,0">
+            <Grid Grid.Row="1" Margin="16,6,16,0">
                 <StackPanel x:Name="RhineHeaderCodePanel" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
                             Visibility="{DynamicResource RhineMarkerVisibility}">
                     <Border Width="4" Height="17" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
@@ -277,12 +277,12 @@
                 </Grid>
             </Grid>
 
-            <Grid Grid.Row="4" Margin="16,0,16,10">
+            <Grid Grid.Row="4" Margin="16,0,16,6">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Border Height="1" Background="{DynamicResource CardBorderBrush}" Margin="0,0,0,8" />
+                <Border Height="1" Background="{DynamicResource CardBorderBrush}" Margin="0,0,0,6" />
                 <Grid Grid.Row="1">
                     <TextBlock x:Name="StatusText" Text="{x:Static loc:WpfStrings.StatusText_Text}" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
                     <UniformGrid x:Name="QuickTilesGrid" Columns="7" HorizontalAlignment="Right" VerticalAlignment="Center" />

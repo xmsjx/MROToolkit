@@ -19,6 +19,8 @@
             <FontFamily x:Key="AppFontBoldFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
             <FontFamily x:Key="DataFontFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
             <CornerRadius x:Key="CardCornerRadius">16</CornerRadius>
+            <CornerRadius x:Key="MiniCardCornerRadius">14</CornerRadius>
+            <CornerRadius x:Key="DockCornerRadius">20</CornerRadius>
             <Thickness x:Key="CardBorderThickness">1</Thickness>
             <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="SwitchTrackRadius">10</sys:Double>
             <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="SwitchKnobRadius">10</sys:Double>

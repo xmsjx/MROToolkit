@@ -774,7 +774,7 @@ public partial class MainWindow : Window
             ToolTip = model
         };
         modelText.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
-        Grid header = new() { Margin = new Thickness(0, 0, 0, 10) };
+        Grid header = new() { Margin = new Thickness(0, 0, 0, 6) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(titleStack, 0);
@@ -782,11 +782,11 @@ public partial class MainWindow : Window
         header.Children.Add(titleStack);
         header.Children.Add(modelText);
 
-        StackPanel left = new() { Width = 140, VerticalAlignment = VerticalAlignment.Center };
+        StackPanel left = new() { Width = 122, VerticalAlignment = VerticalAlignment.Center };
         RingGauge ring = new()
         {
-            Width = 116,
-            Height = 116,
+            Width = 100,
+            Height = 100,
             HorizontalAlignment = HorizontalAlignment.Center,
             // 传感器值是一次一次跳变的，环形跟着平滑走过去，不再硬切。
             Animate = true
@@ -796,8 +796,9 @@ public partial class MainWindow : Window
             Text = WpfStrings.MainWindow_xaml_Text_3,
             Style = (Style)FindResource("MutedText"),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 4, 0, 0)
+            Margin = new Thickness(0, 3, 0, 0)
         };
+        duty.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
         left.Children.Add(ring);
         left.Children.Add(duty);
         if (cpu)
@@ -813,14 +814,14 @@ public partial class MainWindow : Window
             _gpuMetrics.Clear();
         }
 
-        StackPanel metrics = new() { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+        StackPanel metrics = new() { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         (string Label, double Maximum)[] rows = cpu
             ? new[] { (WpfStrings.SensorTemp, 100.0), (WpfStrings.SensorUsage, 100.0), (WpfStrings.SensorPower, 100.0), (WpfStrings.SensorFrequency, 6000.0) }
             : new[] { (WpfStrings.SensorTemp, 100.0), (WpfStrings.SensorUsage, 100.0), (WpfStrings.SensorPower, 200.0), (WpfStrings.SensorCoreFrequency, 3000.0), (WpfStrings.SensorVramFrequency, 12000.0) };
         List<(RoundedBar Bar, TextBlock Value, string Unit)> target = cpu ? _cpuMetrics : _gpuMetrics;
         foreach ((string label, double maximum) in rows)
         {
-            StackPanel metric = new() { Margin = new Thickness(0, 0, 0, 8) };
+            StackPanel metric = new() { Margin = new Thickness(0, 0, 0, 5) };
             Grid rowHeader = new();
             rowHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             rowHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -828,9 +829,12 @@ public partial class MainWindow : Window
             TextBlock value = new()
             {
                 Text = "--",
-                Style = (Style)FindResource("MutedText"),
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
                 TextAlignment = TextAlignment.Right
             };
+            value.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            value.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
             Grid.SetColumn(name, 0);
             Grid.SetColumn(value, 1);
             rowHeader.Children.Add(name);
@@ -838,8 +842,8 @@ public partial class MainWindow : Window
             RoundedBar bar = new()
             {
                 Maximum = maximum,
-                Height = 9,
-                Margin = new Thickness(0, 5, 0, 0)
+                Height = 7,
+                Margin = new Thickness(0, 3, 0, 0)
             };
             metric.Children.Add(rowHeader);
             metric.Children.Add(bar);
@@ -848,7 +852,7 @@ public partial class MainWindow : Window
         }
 
         Grid body = new();
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(122) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(left, 0);
         Grid.SetColumn(metrics, 1);
@@ -866,7 +870,8 @@ public partial class MainWindow : Window
         {
             Style = (Style)FindResource("Card"),
             Margin = new Thickness(2),
-            MinHeight = 260,
+            Padding = new Thickness(14, 11, 14, 10),
+            MinHeight = 204,
             Child = root
         };
     }
@@ -1624,9 +1629,9 @@ public partial class MainWindow : Window
                 Icon = (Geometry)FindResource("PerformanceSnowflakeIcon"),
                 Content = WpfStrings.SilentTurbo,
                 Tag = "silentturbo",
-                ModeAccentBrush = (Brush)FindResource("PerformanceSilentTurboBrush"),
                 Style = (_homeView?.TryFindResource("HomePerfSegment") as Style) ?? (Style)FindResource("SegmentButton")
             };
+            button.SetResourceReference(PerformanceModeButton.ModeAccentBrushProperty, "PerformanceSilentTurboBrush");
             button.Click += Mode_Click;
             button.ChangeGpuOverclockAsync = ChangeWideGpuOverclockAsync;
             button.CustomConfigRequested += async (_, _) => await OpenSharedModePageAsync(1);
@@ -1650,9 +1655,9 @@ public partial class MainWindow : Window
                 Icon = (Geometry)FindResource("PerformanceFlameIcon"),
                 Content = WpfStrings.NucExtremeTurbo,
                 Tag = "5",
-                ModeAccentBrush = (Brush)FindResource("PerformanceExtremeBrush"),
                 Style = (_homeView?.TryFindResource("HomePerfSegment") as Style) ?? (Style)FindResource("SegmentButton")
             };
+            button.SetResourceReference(PerformanceModeButton.ModeAccentBrushProperty, "PerformanceExtremeBrush");
             button.Click += Mode_Click;
             int index = panel.Children.IndexOf(HomePerf狂暴);
             panel.Children.Insert(index < 0 ? panel.Children.Count : index + 1, button);
@@ -1816,8 +1821,8 @@ public partial class MainWindow : Window
                 Tag = key,
                 Content = content,
                 Width = 72,
-                Height = 52,
-                Margin = new Thickness(3),
+                Height = 46,
+                Margin = new Thickness(3, 2, 3, 2),
                 Padding = new Thickness(4, 3, 4, 3),
                 ToolTip = QuickSwitchService.Tooltip(key)
             };
@@ -1874,8 +1879,8 @@ public partial class MainWindow : Window
             Style = (Style)FindResource("TileButton"),
             Content = customContent,
             Width = 72,
-            Height = 52,
-            Margin = new Thickness(3),
+            Height = 46,
+            Margin = new Thickness(3, 2, 3, 2),
             Padding = new Thickness(4, 3, 4, 3)
         };
         customTile.Click += (_, _) =>
@@ -2066,20 +2071,44 @@ public partial class MainWindow : Window
             return;
         }
         (string info, int mode, string charge, int batteryPercent) = _owner.WideBattery();
-        StackPanel battery = new() { VerticalAlignment = VerticalAlignment.Center };
+        StackPanel battery = new() { VerticalAlignment = VerticalAlignment.Top };
         Grid batteryHeader = new();
         batteryHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         batteryHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        batteryHeader.Children.Add(new TextBlock { Text = WpfStrings.MainWindow_xaml_Text_10, Style = (Style)FindResource("CardTitle") });
+        Border batteryMarker = new()
+        {
+            Width = 4,
+            Height = 16,
+            CornerRadius = new CornerRadius(1.5),
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        batteryMarker.SetResourceReference(Border.BackgroundProperty, "RhineMarkerBrush");
+        batteryMarker.SetResourceReference(UIElement.VisibilityProperty, "RhineMarkerVisibility");
+        _batteryGlyph = CreateBatteryBandGlyph(batteryPercent);
+        Viewbox batteryHeaderIcon = new()
+        {
+            Width = 17,
+            Height = 17,
+            Margin = new Thickness(0, 0, 7, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _batteryGlyph
+        };
+        StackPanel batteryTitleStack = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        batteryTitleStack.Children.Add(batteryMarker);
+        batteryTitleStack.Children.Add(batteryHeaderIcon);
+        batteryTitleStack.Children.Add(new TextBlock { Text = WpfStrings.MainWindow_xaml_Text_10, Style = (Style)FindResource("CardTitle"), VerticalAlignment = VerticalAlignment.Center });
+        batteryHeader.Children.Add(batteryTitleStack);
         _batteryInfoText = new TextBlock
         {
             Text = info,
             Style = (Style)FindResource("MutedText"),
-            Margin = new Thickness(16, 0, 0, 0),
+            Margin = new Thickness(12, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             ToolTip = info
         };
+        _batteryInfoText.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
         Grid.SetColumn(_batteryInfoText, 1);
         batteryHeader.Children.Add(_batteryInfoText);
         battery.Children.Add(batteryHeader);
@@ -2096,6 +2125,9 @@ public partial class MainWindow : Window
                 Content = labels[i],
                 Style = (Style)FindResource("SegmentButton"),
                 IsChecked = mode == i,
+                Height = 32,
+                Padding = new Thickness(13, 4, 13, 4),
+                FontSize = 12,
                 Margin = new Thickness(0, 0, 6, 0)
             };
             button.Click += (_, _) =>
@@ -2252,22 +2284,13 @@ public partial class MainWindow : Window
         RefreshBluetoothBattery(_owner.BluetoothBatterySummary);
         battery.Children.Add(_bluetoothBatteryText);
 
-        Grid batteryLayout = new();
-        batteryLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        batteryLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _batteryGlyph = CreateBatteryBandGlyph(batteryPercent);
-        Viewbox batteryIcon = new()
+        BatteryCardHost.Content = new Border
         {
-            Width = 48,
-            Height = 48,
-            Margin = new Thickness(0, 0, 16, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = _batteryGlyph
+            Style = (Style)FindResource("Card"),
+            Margin = new Thickness(2),
+            Padding = new Thickness(14, 11, 14, 11),
+            Child = battery
         };
-        Grid.SetColumn(battery, 1);
-        batteryLayout.Children.Add(batteryIcon);
-        batteryLayout.Children.Add(battery);
-        BatteryCardHost.Content = new Border { Style = (Style)FindResource("Card"), Margin = new Thickness(2), Child = batteryLayout };
 
         (string displayInfo, int currentHz, int maxHz, bool auto, int brightness) = _owner.WideDisplay();
         DisplayInfoText.Text = displayInfo;
@@ -2276,18 +2299,18 @@ public partial class MainWindow : Window
         _miniledRowAdded = false;
         for (int i = DisplayInfoRow.Children.Count - 1; i >= 0; i--)
         {
-            if (!ReferenceEquals(DisplayInfoRow.Children[i], DisplayInfoText))
+            if (Grid.GetColumn(DisplayInfoRow.Children[i]) == 2)
             {
                 DisplayInfoRow.Children.RemoveAt(i);
             }
         }
         BuildRefreshRateButtons(_owner.WideRefreshRates(), currentHz);
-        Grid brightnessRow = new() { Margin = new Thickness(0, 8, 0, 0) };
+        Grid brightnessRow = new() { Margin = new Thickness(0, 6, 0, 0) };
         brightnessRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         brightnessRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         brightnessRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        brightnessRow.Children.Add(new TextBlock { Text = WpfStrings.Brightness, Style = (Style)FindResource("MutedText"), Width = 54, VerticalAlignment = VerticalAlignment.Center });
-        _displayBrightness = new Slider { Minimum = 0, Maximum = 100, Value = brightness, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), Style = (Style)FindResource("RoundSlider") };
+        brightnessRow.Children.Add(new TextBlock { Text = WpfStrings.Brightness, Style = (Style)FindResource("MutedText"), Width = 44, VerticalAlignment = VerticalAlignment.Center });
+        _displayBrightness = new Slider { Minimum = 0, Maximum = 100, Value = brightness, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Style = (Style)FindResource("RoundSlider") };
         _displayBrightness.ValueChanged += (_, _) =>
         {
             int value = (int)Math.Round(_displayBrightness.Value);
@@ -2297,7 +2320,9 @@ public partial class MainWindow : Window
             }
             if (!_syncingDisplayBrightness) _owner?.WideSetBrightness(value);
         };
-        _displayBrightnessText = new TextBlock { Text = brightness + "%", Style = (Style)FindResource("MutedText"), Width = 46, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        _displayBrightnessText = new TextBlock { Text = brightness + "%", FontSize = 12, FontWeight = FontWeights.SemiBold, Width = 40, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        _displayBrightnessText.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+        _displayBrightnessText.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
         Grid.SetColumn(_displayBrightness, 1);
         Grid.SetColumn(_displayBrightnessText, 2);
         brightnessRow.Children.Add(_displayBrightness);
@@ -2310,10 +2335,10 @@ public partial class MainWindow : Window
                 Content = WpfStrings.MainWindow_xaml_Content_5,
                 Style = (Style)FindResource("HeaderSwitch"),
                 IsChecked = auto,
-                Margin = new Thickness(0),
+                Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetColumn(_autoRefresh, 1);
+            Grid.SetColumn(_autoRefresh, 2);
             DisplayInfoRow.Children.Add(_autoRefresh);
             _autoRefresh.Click += (_, _) => _owner?.WideSetAutoRefresh(_autoRefresh.IsChecked == true);
         }
@@ -2435,7 +2460,7 @@ public partial class MainWindow : Window
         DisplayRefreshPanel.Children.Clear();
         _displayRefreshButtons.Clear();
         // 固定行高，避免第二行按钮与第一行文字/边框叠在一起。
-        DisplayRefreshPanel.ItemHeight = 44;
+        DisplayRefreshPanel.ItemHeight = 34;
         DisplayRefreshPanel.ItemWidth = double.NaN;
         _refreshRatesSignature = string.Join(",", rates);
         foreach (int hz in rates)
@@ -2447,9 +2472,11 @@ public partial class MainWindow : Window
                 Tag = hz.ToString(),
                 Style = (Style)FindResource("SegmentButton"),
                 IsChecked = Math.Abs(hz - currentHz) <= 2,
-                Height = 42,
+                Height = 32,
+                Padding = new Thickness(11, 4, 11, 4),
+                FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 6, 0)
+                Margin = new Thickness(0, 0, 5, 0)
             };
             button.Click += (_, _) => _owner?.WideSetRefresh(target);
             DisplayRefreshPanel.Children.Add(button);

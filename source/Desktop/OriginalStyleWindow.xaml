@@ -26,9 +26,9 @@
     <Window.Resources>
         <Thickness x:Key="SectionButtonRowMargin">0,5,0,0</Thickness>
         <Style x:Key="MiniSectionCard" TargetType="Border" BasedOn="{StaticResource Card}">
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-            <Setter Property="Padding" Value="9,8" />
+            <Setter Property="CornerRadius" Value="{DynamicResource MiniCardCornerRadius}" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Padding" Value="10,7" />
         </Style>
         <Style x:Key="SectionHeader" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14" />
@@ -56,7 +56,7 @@
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Margin" Value="0,0,3,0" />
             <Setter Property="Padding" Value="2,2" />
-            <Setter Property="Height" Value="44" />
+            <Setter Property="Height" Value="40" />
         </Style>
         <Style x:Key="RowSwitch" TargetType="CheckBox" BasedOn="{StaticResource CompactToggleSwitch}">
             <Setter Property="FontSize" Value="12" />
@@ -80,8 +80,8 @@
         </Style>
 
         <Style x:Key="PerformanceModeSegment" TargetType="ToggleButton" BasedOn="{StaticResource ModeSegment}">
-            <Setter Property="Height" Value="58" />
-            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="Height" Value="52" />
+            <Setter Property="Padding" Value="6,2" />
             <Setter Property="Template" Value="{StaticResource PerformanceModeTemplate}" />
             <Setter Property="ContentTemplate" Value="{StaticResource PerformanceModeContent}" />
         </Style>
@@ -235,9 +235,9 @@
         </Style>
 
         <Style x:Key="RefreshSegment" TargetType="ToggleButton" BasedOn="{StaticResource SmallSegment}">
-            <Setter Property="Height" Value="38" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Padding" Value="8,3" />
         </Style>
 
         <Style x:Key="BatterySegment" TargetType="ToggleButton" BasedOn="{StaticResource SmallSegment}">
@@ -357,20 +357,20 @@
                                 <TextBlock Text="{x:Static loc:WpfStrings.CustomModeWindow_Title}" Style="{StaticResource SectionHeader}" Margin="0" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock x:Name="CurrentModeText" Text="{x:Static loc:WpfStrings.CurrentModeText_Text}" Style="{StaticResource StatText}" Margin="0,0,10,0" />
-                                <TextBlock x:Name="CpuStat" Text="CPU —" Style="{StaticResource StatText}" />
+                                <TextBlock x:Name="CurrentModeText" Text="{x:Static loc:WpfStrings.CurrentModeText_Text}" Style="{StaticResource StatText}" Margin="0,0,10,0" Visibility="Collapsed" />
+                                <TextBlock x:Name="CpuStat" Text="CPU —" Style="{StaticResource StatText}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" />
                             </StackPanel>
                         </Grid>
                         <local:AdaptivePanel x:Name="ModeGrid" Margin="{StaticResource SectionButtonRowMargin}">
-                            <local:PerformanceModeButton x:Name="SilentModeButton" ModeAccentBrush="{StaticResource PerformanceSilentBrush}" Style="{StaticResource PerformanceModeSegment}"
+                            <local:PerformanceModeButton x:Name="SilentModeButton" ModeAccentBrush="{DynamicResource PerformanceSilentBrush}" Style="{StaticResource PerformanceModeSegment}"
                                                          Icon="{StaticResource PerformanceShieldIcon}" Content="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_23}" Click="ModeButton_Click" />
-                            <local:PerformanceModeButton x:Name="BalancedModeButton" ModeAccentBrush="{StaticResource PerformanceBalancedBrush}" Style="{StaticResource PerformanceModeSegment}"
+                            <local:PerformanceModeButton x:Name="BalancedModeButton" ModeAccentBrush="{DynamicResource PerformanceBalancedBrush}" Style="{StaticResource PerformanceModeSegment}"
                                                          Icon="{StaticResource PerformanceBalanceIcon}" Content="{x:Static loc:WpfStrings.CustomModeWindow_Content_13}" Click="ModeButton_Click" />
-                            <local:PerformanceModeButton x:Name="TurboModeButton" ModeAccentBrush="{StaticResource PerformanceTurboBrush}" Style="{StaticResource PerformanceModeSegment}"
+                            <local:PerformanceModeButton x:Name="TurboModeButton" ModeAccentBrush="{DynamicResource PerformanceTurboBrush}" Style="{StaticResource PerformanceModeSegment}"
                                                          Icon="{StaticResource PerformanceFlameIcon}" Content="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_22}" Click="ModeButton_Click" />
-                            <local:PerformanceModeButton x:Name="ExtremeModeButton" ModeAccentBrush="{StaticResource PerformanceExtremeBrush}" Style="{StaticResource PerformanceModeSegment}" Visibility="Collapsed"
+                            <local:PerformanceModeButton x:Name="ExtremeModeButton" ModeAccentBrush="{DynamicResource PerformanceExtremeBrush}" Style="{StaticResource PerformanceModeSegment}" Visibility="Collapsed"
                                                          Icon="{StaticResource PerformanceFlameIcon}" Content="{x:Static loc:WpfStrings.NucExtremeTurbo}" Click="ModeButton_Click" />
-                            <local:PerformanceModeButton x:Name="CustomModeButton" AlwaysShowConfig="True" ModeAccentBrush="{StaticResource PerformanceCustomBrush}" Style="{StaticResource PerformanceModeSegment}" Margin="0"
+                            <local:PerformanceModeButton x:Name="CustomModeButton" AlwaysShowConfig="True" ModeAccentBrush="{DynamicResource PerformanceCustomBrush}" Style="{StaticResource PerformanceModeSegment}" Margin="0"
                                                          Icon="{StaticResource PerformanceSlidersIcon}" Content="{x:Static loc:WpfStrings.NavCustom_Content}" Click="ModeButton_Click" />
                         </local:AdaptivePanel>
                         <!-- 风扇速度（声明了 fanTier 的机型才显示；允许哪些性能模式也由后端判定） -->
@@ -481,18 +481,18 @@
                             <CheckBox x:Name="AutoRefreshSwitch" Content="{x:Static loc:WpfStrings.AutoRefreshSwitch_Content}" Style="{StaticResource HeaderSwitch}" HorizontalAlignment="Right" Click="AutoRefresh_Click" />
                         </Grid>
                         <local:AdaptivePanel x:Name="RefreshRatePanel" Margin="{StaticResource SectionButtonRowMargin}" />
-                        <Grid Margin="0,8,0,6">
+                        <Grid Margin="0,5,0,2">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{x:Static loc:WpfStrings.HidKeyboardWindow_Text_4}" Style="{StaticResource RowLabel}" Margin="0,0,12,0" />
+                            <TextBlock Text="{x:Static loc:WpfStrings.HidKeyboardWindow_Text_4}" Style="{StaticResource RowLabel}" Margin="0,0,10,0" />
                             <Slider x:Name="BrightnessSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="100" Style="{StaticResource RoundSlider}" ValueChanged="Brightness_Changed" />
-                            <TextBlock x:Name="BrightnessText" Grid.Column="2" Text="100%" Style="{StaticResource StatText}" Margin="10,0,0,0" />
+                            <TextBlock x:Name="BrightnessText" Grid.Column="2" Text="100%" Style="{StaticResource StatText}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" Margin="8,0,0,0" />
                         </Grid>
                         <!-- MiniLED 分区控光 + LCD Overdrive：同一行，靠左排列；分区控光无通道时提示不占位，后面的开关自动左移 -->
-                        <StackPanel x:Name="MiniledRow" Orientation="Horizontal" Margin="0,2,0,6" Visibility="Collapsed">
+                        <StackPanel x:Name="MiniledRow" Orientation="Horizontal" Margin="0,2,0,4" Visibility="Collapsed">
                             <TextBlock x:Name="MiniledLabel" Text="{x:Static loc:WpfStrings.SettingsWindow_Text_21}" Style="{StaticResource RowLabel}" Margin="0,0,12,0" VerticalAlignment="Center" />
                             <CheckBox x:Name="MiniledSwitch" Content="{x:Static loc:WpfStrings.CustomModeWindow_Content_3}" Style="{StaticResource HeaderSwitch}"
                                       VerticalAlignment="Center" Click="Miniled_Click" />
@@ -503,6 +503,14 @@
                                       VerticalAlignment="Center" Click="Overdrive_Click" />
                             <TextBlock x:Name="OverdriveHint" Text="" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
                         </StackPanel>
+                        <!-- 低频色彩与校色项折叠收纳，减少迷你窗主屏视觉繁杂，点击即展开 -->
+                        <Grid x:Name="ScreenColorHeader" Margin="0,2,0,0" Cursor="Hand" Background="Transparent" MouseLeftButtonUp="ScreenColorHeader_MouseLeftButtonUp">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="ScreenColorArrow" Text="▸" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ScreenColorHeaderText" Text="色彩与校色" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel x:Name="ScreenColorBody" Visibility="Collapsed" Margin="0,2,0,0">
                         <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -535,6 +543,7 @@
                             </ComboBox>
                             <Button x:Name="DisplayEffectEditButton" Grid.Column="3" Content="{x:Static loc:WpfStrings.LightSyncEditButton_Content}" Style="{StaticResource MiniButton}" Click="DisplayEffectEdit_Click" />
                         </Grid>
+                        </StackPanel>
                       </StackPanel>
                     </Border>
 
@@ -811,21 +820,21 @@
                        ValueChanged="MainScrollBar_ValueChanged" />
 
             <!-- 页面从底栏下方滚过，末尾按底栏实际高度留白。 -->
-            <Grid x:Name="FloatingDock" Grid.Row="4" Margin="12,0,12,10" Panel.ZIndex="1">
-                <Border Background="{DynamicResource DockBrush}" CornerRadius="20" IsHitTestVisible="False">
+            <Grid x:Name="FloatingDock" Grid.Row="4" Margin="12,0,12,8" Panel.ZIndex="1">
+                <Border Background="{DynamicResource DockBrush}" CornerRadius="{DynamicResource DockCornerRadius}" IsHitTestVisible="False">
                     <Border.Effect>
-                        <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.22" />
+                        <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.18" />
                     </Border.Effect>
                 </Border>
-                <Border Background="Transparent" BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
-                        CornerRadius="20" Padding="9,6">
+                <Border Background="Transparent" BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="{DynamicResource CardBorderThickness}"
+                        CornerRadius="{DynamicResource DockCornerRadius}" Padding="9,5">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center" Margin="2,0,10,0">
-                        <TextBlock x:Name="StatusText" Text="{x:Static local:AppVersion.Display}" FontSize="12" />
+                        <TextBlock x:Name="StatusText" Text="{x:Static local:AppVersion.Display}" FontFamily="{DynamicResource DataFontFamily}" FontSize="11" />
                     </StackPanel>
                     <UniformGrid Grid.Column="1" Columns="5" VerticalAlignment="Center">
                         <Button x:Name="DockOverlayButton" Style="{StaticResource DockButton}" Click="DockButton_Click" Tag="悬浮窗">

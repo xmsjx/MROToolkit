@@ -4,7 +4,10 @@
              xmlns:local="clr-namespace:MROToolkit.Desktop"
              FontFamily="{DynamicResource AppFontFamily}">
     <UserControl.Resources>
-        <Style x:Key="Card" TargetType="Border" BasedOn="{StaticResource Card}"><Setter Property="Margin" Value="2" /></Style>
+        <Style x:Key="Card" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="Padding" Value="14,11" />
+        </Style>
         <Style x:Key="PageTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="20" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
         <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionTitle}" />
         <Style x:Key="HomePerfSegment" TargetType="ToggleButton" BasedOn="{StaticResource SegmentButton}">
@@ -19,18 +22,18 @@
         </Style>
         <DataTemplate x:Key="WideModeContent">
             <StackPanel VerticalAlignment="Center">
-                <Path Width="25" Height="25" Stretch="Uniform" HorizontalAlignment="Center"
+                <Path Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"
                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
-                      StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Data="{Binding Icon, RelativeSource={RelativeSource AncestorType=local:PerformanceModeButton}}" />
-                <TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,7,0,0" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,5,0,0" FontWeight="SemiBold" />
             </StackPanel>
         </DataTemplate>
         <Style x:Key="WideModeSegment" TargetType="local:PerformanceModeButton" BasedOn="{StaticResource HomePerfSegment}">
-            <Setter Property="Height" Value="104" />
+            <Setter Property="Height" Value="68" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="Margin" Value="4,0" />
-            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontSize" Value="14" />
             <Setter Property="ContentTemplate" Value="{StaticResource WideModeContent}" />
         </Style>
         <!-- 显卡模式这排同理：英文 iGPU only / dGPU only 比原来的 Integrated mode 还长，交给内容撑开。 -->
@@ -72,57 +75,49 @@
                             <Grid Grid.Row="1" Margin="0">
                                 <Grid.ColumnDefinitions><ColumnDefinition x:Name="HomePerfColumn" Width="*" /><ColumnDefinition x:Name="HomeMidColumn" Width="0" /><ColumnDefinition x:Name="HomeGpuColumn" Width="*" /></Grid.ColumnDefinitions>
                                 <Border x:Name="HomePerfCard" Grid.Column="0" Style="{StaticResource Card}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Viewbox x:Name="PerfGauge" Width="48" Height="48" Margin="0,0,16,0" VerticalAlignment="Center">
-                                            <Path Data="{StaticResource PerformanceModeCardIcon}" Fill="{DynamicResource MutedBrush}" Width="48" Height="48" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0" />
-                                        </Viewbox>
-                                        <StackPanel Grid.Column="1">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <TextBlock x:Name="PerfCurrentText" DockPanel.Dock="Right" Text="{x:Static loc:WpfStrings.PerfCurrentText_Text}" Style="{StaticResource MutedText}" FontFamily="{DynamicResource DataFontFamily}" VerticalAlignment="Center" />
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Border Width="4" Height="16" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" Visibility="{DynamicResource RhineMarkerVisibility}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                <Viewbox x:Name="PerfGauge" Width="16" Height="16" Margin="0,0,7,0" VerticalAlignment="Center">
+                                                    <Path Data="{StaticResource PerformanceModeCardIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0" />
+                                                </Viewbox>
                                                 <TextBlock Text="{x:Static loc:WpfStrings.CustomModeWindow_Title}" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
                                             </StackPanel>
-                                            <TextBlock x:Name="PerfCurrentText" Text="{x:Static loc:WpfStrings.PerfCurrentText_Text}" Style="{StaticResource MutedText}" Margin="0,3,0,12" />
-                                            <UniformGrid x:Name="HomePerfButtonsPanel" Rows="1" ClipToBounds="True">
-                                                <local:PerformanceModeButton x:Name="HomePerf静音" Content="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_23}" Tag="2" Icon="{StaticResource PerformanceShieldIcon}" ModeAccentBrush="{StaticResource PerformanceSilentBrush}" Style="{StaticResource HomePerfSegment}" />
-                                                <local:PerformanceModeButton x:Name="HomePerf平衡" Content="{x:Static loc:WpfStrings.CustomModeWindow_Content_13}" Tag="0" Icon="{StaticResource PerformanceBalanceIcon}" ModeAccentBrush="{StaticResource PerformanceBalancedBrush}" Style="{StaticResource HomePerfSegment}" IsChecked="True" />
-                                                <local:PerformanceModeButton x:Name="HomePerf狂暴" Content="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_22}" Tag="1" Icon="{StaticResource PerformanceFlameIcon}" ModeAccentBrush="{StaticResource PerformanceTurboBrush}" Style="{StaticResource HomePerfSegment}" />
-                                                <Grid x:Name="CustomSlot" Visibility="{Binding Visibility, ElementName=HomePerf自定义}" Margin="0,0,4,0">
-                                                    <local:PerformanceModeButton x:Name="HomePerf自定义" Content="{x:Static loc:WpfStrings.NavCustom_Content}" Tag="3" Icon="{StaticResource PerformanceSlidersIcon}" ModeAccentBrush="{StaticResource PerformanceCustomBrush}" Style="{StaticResource HomePerfSegment}" Margin="0" />
-                                                    <Button x:Name="HomeCustomSettingsButton" Style="{StaticResource PerformanceSettingsButton}"
-                                                            ToolTip="{x:Static loc:WpfStrings.CustomModeSettingsLabel}"
-                                                            AutomationProperties.Name="{x:Static loc:WpfStrings.CustomModeSettingsLabel}" />
-                                                </Grid>
-                                            </UniformGrid>
-                                        </StackPanel>
-                                    </Grid>
+                                        </DockPanel>
+                                        <UniformGrid x:Name="HomePerfButtonsPanel" Rows="1" ClipToBounds="True">
+                                            <local:PerformanceModeButton x:Name="HomePerf静音" Content="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_23}" Tag="2" Icon="{StaticResource PerformanceShieldIcon}" ModeAccentBrush="{DynamicResource PerformanceSilentBrush}" Style="{StaticResource HomePerfSegment}" />
+                                            <local:PerformanceModeButton x:Name="HomePerf平衡" Content="{x:Static loc:WpfStrings.CustomModeWindow_Content_13}" Tag="0" Icon="{StaticResource PerformanceBalanceIcon}" ModeAccentBrush="{DynamicResource PerformanceBalancedBrush}" Style="{StaticResource HomePerfSegment}" IsChecked="True" />
+                                            <local:PerformanceModeButton x:Name="HomePerf狂暴" Content="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_22}" Tag="1" Icon="{StaticResource PerformanceFlameIcon}" ModeAccentBrush="{DynamicResource PerformanceTurboBrush}" Style="{StaticResource HomePerfSegment}" />
+                                            <Grid x:Name="CustomSlot" Visibility="{Binding Visibility, ElementName=HomePerf自定义}" Margin="0,0,4,0">
+                                                <local:PerformanceModeButton x:Name="HomePerf自定义" Content="{x:Static loc:WpfStrings.NavCustom_Content}" Tag="3" Icon="{StaticResource PerformanceSlidersIcon}" ModeAccentBrush="{DynamicResource PerformanceCustomBrush}" Style="{StaticResource HomePerfSegment}" Margin="0" />
+                                                <Button x:Name="HomeCustomSettingsButton" Style="{StaticResource PerformanceSettingsButton}"
+                                                        ToolTip="{x:Static loc:WpfStrings.CustomModeSettingsLabel}"
+                                                        AutomationProperties.Name="{x:Static loc:WpfStrings.CustomModeSettingsLabel}" />
+                                            </Grid>
+                                        </UniformGrid>
+                                    </StackPanel>
                                 </Border>
                                 <Border x:Name="HomeGpuCard" Grid.Column="2" Style="{StaticResource Card}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Viewbox Width="48" Height="48" Margin="0,0,16,0" VerticalAlignment="Center">
-                                            <Path Data="{StaticResource GpuModeCardIconWithText}" Fill="{DynamicResource MutedBrush}" Width="48" Height="48" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0" />
-                                        </Viewbox>
-                                        <StackPanel Grid.Column="1">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <TextBlock x:Name="GpuCurrentText" DockPanel.Dock="Right" Text="{x:Static loc:WpfStrings.GpuCurrentText_Text}" Style="{StaticResource MutedText}" FontFamily="{DynamicResource DataFontFamily}" VerticalAlignment="Center" />
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Border Width="4" Height="16" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" Visibility="{DynamicResource RhineMarkerVisibility}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                <Viewbox Width="16" Height="16" Margin="0,0,7,0" VerticalAlignment="Center">
+                                                    <Path Data="{StaticResource GpuModeCardIconWithText}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0" />
+                                                </Viewbox>
                                                 <TextBlock Text="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_15}" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
                                             </StackPanel>
-                                            <TextBlock x:Name="GpuCurrentText" Text="{x:Static loc:WpfStrings.GpuCurrentText_Text}" Style="{StaticResource MutedText}" Margin="0,3,0,12" />
-                                            <local:AdaptivePanel>
-                                                <ToggleButton x:Name="HomeGpu集显" Content="{x:Static loc:WpfStrings.GpuModeIntegrated}" Tag="0" Style="{StaticResource HomeGpuSegment}" />
-                                                <ToggleButton x:Name="HomeGpu混合" Content="{x:Static loc:WpfStrings.GpuModeHybrid}" Tag="1" Style="{StaticResource HomeGpuSegment}" IsChecked="True" />
-                                                <ToggleButton x:Name="HomeGpu独显" Content="{x:Static loc:WpfStrings.GpuModeDedicated}" Tag="2" Style="{StaticResource HomeGpuSegment}" />
-                                            </local:AdaptivePanel>
-                                            <StackPanel x:Name="HomeIgpuSavingPanel" Margin="0,10,0,0" />
-                                        </StackPanel>
-                                    </Grid>
+                                        </DockPanel>
+                                        <local:AdaptivePanel>
+                                            <ToggleButton x:Name="HomeGpu集显" Content="{x:Static loc:WpfStrings.GpuModeIntegrated}" Tag="0" Style="{StaticResource HomeGpuSegment}" />
+                                            <ToggleButton x:Name="HomeGpu混合" Content="{x:Static loc:WpfStrings.GpuModeHybrid}" Tag="1" Style="{StaticResource HomeGpuSegment}" IsChecked="True" />
+                                            <ToggleButton x:Name="HomeGpu独显" Content="{x:Static loc:WpfStrings.GpuModeDedicated}" Tag="2" Style="{StaticResource HomeGpuSegment}" />
+                                        </local:AdaptivePanel>
+                                        <StackPanel x:Name="HomeIgpuSavingPanel" Margin="0,6,0,0" />
+                                    </StackPanel>
                                 </Border>
                             </Grid>
 
@@ -133,30 +128,25 @@
                                     <ColumnDefinition x:Name="HomeBatteryColumn" Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Border x:Name="HomeDisplayCard" Grid.Column="0" Style="{StaticResource Card}" Margin="2">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Viewbox Width="48" Height="48" Margin="0,0,16,0" VerticalAlignment="Center">
-                                            <Path Data="{StaticResource DisplayCardIcon}" Fill="{DynamicResource MutedBrush}" Width="48" Height="48" Stretch="Uniform" />
-                                        </Viewbox>
-                                        <StackPanel Grid.Column="1">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <StackPanel>
+                                        <Grid x:Name="DisplayInfoRow" Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                                                 <Border Width="4" Height="16" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" Visibility="{DynamicResource RhineMarkerVisibility}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                <Viewbox Width="16" Height="16" Margin="0,0,7,0" VerticalAlignment="Center">
+                                                    <Path Data="{StaticResource DisplayCardIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" />
+                                                </Viewbox>
                                                 <TextBlock Text="{x:Static loc:WpfStrings.TraySensorTooltipCheck_Content}" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
                                             </StackPanel>
-                                            <Grid x:Name="DisplayInfoRow" Margin="0,3,0,12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock x:Name="DisplayInfoText" Text="—" Style="{StaticResource MutedText}" FontFamily="{DynamicResource DataFontFamily}" VerticalAlignment="Center" />
-                                            </Grid>
-                                            <WrapPanel x:Name="DisplayRefreshPanel" Orientation="Horizontal" />
-                                            <StackPanel x:Name="DisplayDetailsPanel" Margin="0,10,0,0" />
-                                        </StackPanel>
-                                    </Grid>
+                                            <TextBlock x:Name="DisplayInfoText" Grid.Column="1" Text="—" Style="{StaticResource MutedText}" FontFamily="{DynamicResource DataFontFamily}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                        <WrapPanel x:Name="DisplayRefreshPanel" Orientation="Horizontal" />
+                                        <StackPanel x:Name="DisplayDetailsPanel" Margin="0,4,0,0" />
+                                    </StackPanel>
                                 </Border>
                                 <ContentControl x:Name="BatteryCardHost" Grid.Column="2" />
                                 <Border x:Name="BatterySummary" Grid.Column="2" Visibility="Collapsed" Style="{StaticResource Card}" Margin="2">

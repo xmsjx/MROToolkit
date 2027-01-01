@@ -229,12 +229,14 @@ internal sealed class RingGauge : FrameworkElement
 
         double pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         string valueText = _value < 0 ? "—" : Math.Round(_value).ToString(CultureInfo.InvariantCulture);
+        double valueSize = Math.Clamp(size * 0.175, 14, 19);
+        double captionSize = Math.Clamp(size * 0.088, 8.5, 10);
         FormattedText value = new(valueText, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(MonoFamily, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
-            19, textBrush, pixelsPerDip);
+            valueSize, textBrush, pixelsPerDip);
         FormattedText caption = new(_caption.ToUpperInvariant(), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(MonoFamily, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
-            9.5, mutedBrush, pixelsPerDip);
+            captionSize, mutedBrush, pixelsPerDip);
         dc.DrawText(value, new Point(center.X - value.Width / 2, center.Y - value.Height / 2 - 3));
         dc.DrawText(caption, new Point(center.X - caption.Width / 2, center.Y + value.Height / 2 - 2));
     }
