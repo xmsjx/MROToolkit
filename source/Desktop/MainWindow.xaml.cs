@@ -57,6 +57,14 @@ public partial class MainWindow : Window
     private TextBlock? _gpuDutyText;
     private TextBlock? _batteryInfoText;
     private TextBlock? _batteryGlyph;
+    private TextBlock? _batteryPercentBig;
+    private TextBlock? _batteryStateBadge;
+    private RoundedBar? _batteryLevelBar;
+    private TextBlock? _batterySourceValue;
+    private TextBlock? _batteryRateValue;
+    private TextBlock? _batteryVoltageValue;
+    private TextBlock? _batteryCapacityValue;
+    private TextBlock? _batteryCycleValue;
     private TextBlock? _chargeLimitText;
     private TextBlock? _displayBrightnessText;
     private Slider? _displayBrightness;
@@ -68,6 +76,13 @@ public partial class MainWindow : Window
     private TextBlock? _miniledLabel;
     private TextBlock? _overdriveLabel;
     private CheckBox? _autoRefresh;
+    private CheckBox? _homeCalibSwitch;
+    private ComboBox? _homeCalibCombo;
+    private CheckBox? _homeEffectSwitch;
+    private ComboBox? _homeEffectCombo;
+    private string _homeCalibSignature = "";
+    private string _homeEffectSignature = "";
+    private bool _syncingHomeDisplayQuick;
     // 档位标签签名：导入/删除自定义 ICC 后档位数量可能不变、只是名字变了，
     // 只比数量会漏掉重建，所以连标签一起比。
     private string _calibrationOptionSignature = "";
@@ -133,7 +148,7 @@ public partial class MainWindow : Window
     private string? _displayModeDevice;
     private int _displayModeRefresh;
     private readonly List<ToggleButton> _batteryModeButtons = new();
-    private StackPanel? _batteryModePanel;
+    private Panel? _batteryModePanel;
     private readonly List<(string Key, Button Button, TextBlock State, string Label)> _quickTileButtons = new();
     private readonly Dictionary<string, bool> _quickTilePending = new();
     private readonly Dictionary<string, long> _quickTilePendingTick = new();
@@ -774,7 +789,7 @@ public partial class MainWindow : Window
             ToolTip = model
         };
         modelText.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
-        Grid header = new() { Margin = new Thickness(0, 0, 0, 6) };
+        Grid header = new() { Margin = new Thickness(0, 0, 0, 10) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(titleStack, 0);
@@ -782,11 +797,11 @@ public partial class MainWindow : Window
         header.Children.Add(titleStack);
         header.Children.Add(modelText);
 
-        StackPanel left = new() { Width = 122, VerticalAlignment = VerticalAlignment.Center };
+        StackPanel left = new() { Width = 148, VerticalAlignment = VerticalAlignment.Center };
         RingGauge ring = new()
         {
-            Width = 100,
-            Height = 100,
+            Width = 124,
+            Height = 124,
             HorizontalAlignment = HorizontalAlignment.Center,
             // 传感器值是一次一次跳变的，环形跟着平滑走过去，不再硬切。
             Animate = true
@@ -796,7 +811,7 @@ public partial class MainWindow : Window
             Text = WpfStrings.MainWindow_xaml_Text_3,
             Style = (Style)FindResource("MutedText"),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 3, 0, 0)
+            Margin = new Thickness(0, 6, 0, 0)
         };
         duty.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
         left.Children.Add(ring);
@@ -814,14 +829,14 @@ public partial class MainWindow : Window
             _gpuMetrics.Clear();
         }
 
-        StackPanel metrics = new() { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        StackPanel metrics = new() { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         (string Label, double Maximum)[] rows = cpu
             ? new[] { (WpfStrings.SensorTemp, 100.0), (WpfStrings.SensorUsage, 100.0), (WpfStrings.SensorPower, 100.0), (WpfStrings.SensorFrequency, 6000.0) }
             : new[] { (WpfStrings.SensorTemp, 100.0), (WpfStrings.SensorUsage, 100.0), (WpfStrings.SensorPower, 200.0), (WpfStrings.SensorCoreFrequency, 3000.0), (WpfStrings.SensorVramFrequency, 12000.0) };
         List<(RoundedBar Bar, TextBlock Value, string Unit)> target = cpu ? _cpuMetrics : _gpuMetrics;
         foreach ((string label, double maximum) in rows)
         {
-            StackPanel metric = new() { Margin = new Thickness(0, 0, 0, 5) };
+            StackPanel metric = new() { Margin = new Thickness(0, 0, 0, 8) };
             Grid rowHeader = new();
             rowHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             rowHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -829,7 +844,7 @@ public partial class MainWindow : Window
             TextBlock value = new()
             {
                 Text = "--",
-                FontSize = 12,
+                FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
                 TextAlignment = TextAlignment.Right
             };
@@ -842,8 +857,8 @@ public partial class MainWindow : Window
             RoundedBar bar = new()
             {
                 Maximum = maximum,
-                Height = 7,
-                Margin = new Thickness(0, 3, 0, 0)
+                Height = 9,
+                Margin = new Thickness(0, 4, 0, 0)
             };
             metric.Children.Add(rowHeader);
             metric.Children.Add(bar);
@@ -852,7 +867,7 @@ public partial class MainWindow : Window
         }
 
         Grid body = new();
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(122) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(148) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(left, 0);
         Grid.SetColumn(metrics, 1);
@@ -869,9 +884,9 @@ public partial class MainWindow : Window
         return new Border
         {
             Style = (Style)FindResource("Card"),
-            Margin = new Thickness(2),
-            Padding = new Thickness(14, 11, 14, 10),
-            MinHeight = 204,
+            Margin = new Thickness(3),
+            Padding = new Thickness(16, 14, 16, 12),
+            MinHeight = 236,
             Child = root
         };
     }
@@ -1804,15 +1819,17 @@ public partial class MainWindow : Window
             TextBlock state = new()
             {
                 Text = displayLabel + (on ? " · " + WpfStrings.StateOn : " · " + WpfStrings.StateOff),
-                FontSize = 9,
+                FontSize = 9.5,
+                LineHeight = 11,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 TextAlignment = TextAlignment.Center,
                 // 英文标签更长（如 Turn off display · Off）⇒ 允许两行，避免底部磁贴被裁字。
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 4, 0, 0),
+                Margin = new Thickness(0, 2, 0, 0),
                 Style = (Style)FindResource("MutedText")
             };
-            StackPanel content = new();
+            StackPanel content = new() { VerticalAlignment = VerticalAlignment.Center };
             content.Children.Add(icon);
             content.Children.Add(state);
             Button tile = new()
@@ -1820,8 +1837,8 @@ public partial class MainWindow : Window
                 Style = (Style)FindResource("TileButton"),
                 Tag = key,
                 Content = content,
-                Width = 72,
-                Height = 46,
+                Width = 78,
+                Height = 52,
                 Margin = new Thickness(3, 2, 3, 2),
                 Padding = new Thickness(4, 3, 4, 3),
                 ToolTip = QuickSwitchService.Tooltip(key)
@@ -1878,8 +1895,8 @@ public partial class MainWindow : Window
         {
             Style = (Style)FindResource("TileButton"),
             Content = customContent,
-            Width = 72,
-            Height = 46,
+            Width = 78,
+            Height = 52,
             Margin = new Thickness(3, 2, 3, 2),
             Padding = new Thickness(4, 3, 4, 3)
         };
@@ -2071,10 +2088,7 @@ public partial class MainWindow : Window
             return;
         }
         (string info, int mode, string charge, int batteryPercent) = _owner.WideBattery();
-        StackPanel battery = new() { VerticalAlignment = VerticalAlignment.Top };
-        Grid batteryHeader = new();
-        batteryHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        batteryHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        StackPanel batteryLeft = new() { VerticalAlignment = VerticalAlignment.Top };
         Border batteryMarker = new()
         {
             Width = 4,
@@ -2098,37 +2112,62 @@ public partial class MainWindow : Window
         batteryTitleStack.Children.Add(batteryMarker);
         batteryTitleStack.Children.Add(batteryHeaderIcon);
         batteryTitleStack.Children.Add(new TextBlock { Text = WpfStrings.MainWindow_xaml_Text_10, Style = (Style)FindResource("CardTitle"), VerticalAlignment = VerticalAlignment.Center });
-        batteryHeader.Children.Add(batteryTitleStack);
+        batteryLeft.Children.Add(batteryTitleStack);
         _batteryInfoText = new TextBlock
         {
             Text = info,
             Style = (Style)FindResource("MutedText"),
-            Margin = new Thickness(12, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            ToolTip = info
+            Visibility = Visibility.Collapsed
         };
-        _batteryInfoText.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
-        Grid.SetColumn(_batteryInfoText, 1);
-        batteryHeader.Children.Add(_batteryInfoText);
-        battery.Children.Add(batteryHeader);
         // 本方法可能在后端就绪后补建一次（见 OnBackendReady）⇒ 先清空档位按钮引用，
         //   避免旧的按钮对象留在列表里（RefreshHomeExtras 会按列表回填 IsChecked）。
         _batteryModeButtons.Clear();
-        StackPanel modes = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 7, 0, 0) };
+        UniformGrid modes = new() { Rows = 1, Margin = new Thickness(0, 10, 0, 0) };
         string[] labels = { WpfStrings.BatteryLong, WpfStrings.BatteryBalanced, WpfStrings.BatteryWorkstation };
+        string[] modeSpecs =
+        {
+            WpfStrings.L("100% · 充满", "100% · Full"),
+            WpfStrings.L("80% · 均衡", "80% · Balanced"),
+            WpfStrings.L("60% · 护电", "60% · Docked")
+        };
+        string[] modeTips =
+        {
+            WpfStrings.L("长效模式：充至 100%，适合外出满电续航", "Long life: charges to 100% for maximum unplugged runtime"),
+            WpfStrings.L("平衡模式：上限 80%，兼顾日常续航与电池寿命", "Balanced: caps charge at 80% for daily battery longevity"),
+            WpfStrings.L("工作站模式：上限 60%，适合长期插电使用", "Workstation: caps charge at 60% when mostly plugged in")
+        };
         for (int i = 0; i < labels.Length; i++)
         {
             int target = i;
+            StackPanel modeContent = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            TextBlock modeTitle = new()
+            {
+                Text = labels[i],
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            TextBlock modeSub = new()
+            {
+                Text = modeSpecs[i],
+                FontSize = 10.5,
+                Margin = new Thickness(0, 2, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            modeSub.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+            modeSub.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
+            modeContent.Children.Add(modeTitle);
+            modeContent.Children.Add(modeSub);
+            Viewbox modeFit = new() { StretchDirection = StretchDirection.DownOnly, Child = modeContent };
             ToggleButton button = new()
             {
-                Content = labels[i],
+                Content = modeFit,
+                ToolTip = modeTips[i],
                 Style = (Style)FindResource("SegmentButton"),
                 IsChecked = mode == i,
-                Height = 32,
-                Padding = new Thickness(13, 4, 13, 4),
-                FontSize = 12,
-                Margin = new Thickness(0, 0, 6, 0)
+                Height = 46,
+                Padding = new Thickness(6, 4, 6, 4),
+                Margin = new Thickness(0, 0, i < labels.Length - 1 ? 6 : 0, 0)
             };
             button.Click += (_, _) =>
             {
@@ -2144,11 +2183,11 @@ public partial class MainWindow : Window
         }
         modes.Visibility = _owner.WideBatteryModeVisible ? Visibility.Visible : Visibility.Collapsed;
         _batteryModePanel = modes;
-        battery.Children.Add(modes);
+        batteryLeft.Children.Add(modes);
         if (_owner.WideChargeLimitVisible)
         {
             _chargeLimitText = new TextBlock { Text = charge, Style = (Style)FindResource("MutedText"), Margin = new Thickness(0, 7, 0, 0), TextWrapping = TextWrapping.Wrap };
-            battery.Children.Add(_chargeLimitText);
+            batteryLeft.Children.Add(_chargeLimitText);
 
             (bool limitEnabled, string lowText, string highText, string limitStatus, bool experiment) = _owner.WideChargeLimit();
             _chargeLimitSwitch = new CheckBox { Content = WpfStrings.MainWindow_xaml_Content, Style = (Style)FindResource("HeaderSwitch"), IsChecked = limitEnabled, Margin = new Thickness(0, 8, 8, 0) };
@@ -2164,9 +2203,9 @@ public partial class MainWindow : Window
             limitRow.Children.Add(new TextBlock { Text = WpfStrings.MainWindow_xaml_Text_13, Style = (Style)FindResource("MutedText"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 8, 4, 0) });
             limitRow.Children.Add(_chargeHigh);
             limitRow.Children.Add(applyLimit);
-            battery.Children.Add(limitRow);
+            batteryLeft.Children.Add(limitRow);
             _chargeStatus = new TextBlock { Text = limitStatus, Style = (Style)FindResource("MutedText"), Margin = new Thickness(0, 7, 0, 0), TextWrapping = TextWrapping.Wrap };
-            battery.Children.Add(_chargeStatus);
+            batteryLeft.Children.Add(_chargeStatus);
 
             //  （ · 电池实验行能力位门控）：旧实现放在 `if (_owner.WideChargeLimitVisible)`
             //   之外 ⇒ 不支持的机型（非宝龙达白名单 / 10/16/20/30 系 / 无界非 8040 / Gen30）
@@ -2175,7 +2214,7 @@ public partial class MainWindow : Window
             if (experimentSupported)
             {
                 WrapPanel extraLimitRow = new() { Orientation = Orientation.Horizontal };
-                CheckBox experimentBox = new() { Content = WpfStrings.MainWindow_xaml_Content_3, Style = (Style)FindResource("HeaderSwitch"), IsChecked = experiment, Margin = new Thickness(0, 9, 16, 0) };
+                CheckBox experimentBox = new() { Content = WpfStrings.MainWindow_xaml_Content_3, Style = (Style)FindResource("HeaderSwitch"), IsChecked = experiment, Margin = new Thickness(0, 9, 14, 0) };
                 experimentBox.Click += (_, _) =>
                 {
                     _owner.WideSetChargeExperiment(experimentBox.IsChecked == true);
@@ -2185,13 +2224,14 @@ public partial class MainWindow : Window
                 extraLimitRow.Children.Add(experimentBox);
                 (bool sliderOn, _) = _owner.WideBatteryLimitSlider();
                 extraLimitRow.Children.Add(CreateChargeGatePinRow(sliderOn));
-                battery.Children.Add(extraLimitRow);
+                batteryLeft.Children.Add(extraLimitRow);
             }
 
             // 「无极限充」滑块只在该能力支持时创建（旧 WinForms 不支持时 RowCount=3、不建滑块行）。
             if (experimentSupported)
             {
                 (bool sliderOn, int sliderValue) = _owner.WideBatteryLimitSlider();
+                bool showSlider = sliderOn && WpfBackend.ChargeLimitSliderAllowed;
                 _chargeSlider = new Slider
                 {
                     Minimum = 40,
@@ -2201,7 +2241,7 @@ public partial class MainWindow : Window
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, 6, 0),
                     Style = (Style)FindResource("RoundSlider"),
-                    Visibility = (sliderOn && WpfBackend.ChargeLimitSliderAllowed) ? Visibility.Visible : Visibility.Collapsed
+                    Visibility = showSlider ? Visibility.Visible : Visibility.Collapsed
                 };
                 _chargeSlider.ValueChanged += (_, _) =>
                 {
@@ -2209,25 +2249,30 @@ public partial class MainWindow : Window
                     {
                         return;
                     }
-                    _owner.WideSetBatteryLimitSlider((int)Math.Round(_chargeSlider.Value));
-                    if (_chargeSliderText != null) _chargeSliderText.Text = (int)Math.Round(_chargeSlider.Value) + "%";
+                    int val = (int)Math.Round(_chargeSlider.Value);
+                    _owner.WideSetBatteryLimitSlider(val);
+                    if (_chargeSliderText != null) _chargeSliderText.Text = val + "%";
                 };
                 _chargeSliderText = new TextBlock
                 {
                     Text = sliderValue + "%",
-                    Style = (Style)FindResource("MutedText"),
-                    Width = 46,
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Width = 42,
+                    TextAlignment = TextAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Visibility = (sliderOn && WpfBackend.ChargeLimitSliderAllowed) ? Visibility.Visible : Visibility.Collapsed
+                    Visibility = showSlider ? Visibility.Visible : Visibility.Collapsed
                 };
-                Grid sliderRow = new() { Margin = new Thickness(0, 6, 0, 0), Visibility = (sliderOn && WpfBackend.ChargeLimitSliderAllowed) ? Visibility.Visible : Visibility.Collapsed };
+                _chargeSliderText.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                _chargeSliderText.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
+                Grid sliderRow = new() { Margin = new Thickness(0, 6, 0, 0), Visibility = showSlider ? Visibility.Visible : Visibility.Collapsed };
                 _chargeSliderRow = sliderRow;
                 sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 Grid.SetColumn(_chargeSliderText, 1);
                 sliderRow.Children.Add(_chargeSlider);
                 sliderRow.Children.Add(_chargeSliderText);
-                battery.Children.Add(sliderRow);
+                batteryLeft.Children.Add(sliderRow);
             }
         }
         // GCU 没有宝龙达阈值面板，但「无极限充」属于 EC 传输，必须单独显示。
@@ -2237,7 +2282,7 @@ public partial class MainWindow : Window
             if (gcuExperiment)
             {
                 WrapPanel gcuExtraRow = new() { Orientation = Orientation.Horizontal };
-                CheckBox gcuExperimentBox = new() { Content = WpfStrings.MainWindow_xaml_Content_3, Style = (Style)FindResource("HeaderSwitch"), IsChecked = _owner.WideBatteryLimitSlider().Toggle, Margin = new Thickness(0, 9, 16, 0) };
+                CheckBox gcuExperimentBox = new() { Content = WpfStrings.MainWindow_xaml_Content_3, Style = (Style)FindResource("HeaderSwitch"), IsChecked = _owner.WideBatteryLimitSlider().Toggle, Margin = new Thickness(0, 10, 14, 0) };
                 gcuExperimentBox.Click += (_, _) =>
                 {
                     _owner.WideSetChargeExperiment(gcuExperimentBox.IsChecked == true);
@@ -2247,50 +2292,166 @@ public partial class MainWindow : Window
                 gcuExtraRow.Children.Add(gcuExperimentBox);
                 (bool gcuSliderOn, _) = _owner.WideBatteryLimitSlider();
                 gcuExtraRow.Children.Add(CreateChargeGatePinRow(gcuSliderOn));
-                battery.Children.Add(gcuExtraRow);
+                batteryLeft.Children.Add(gcuExtraRow);
             }
             if (gcuExperiment)
             {
                 (bool gcuSliderOn, int gcuSliderValue) = _owner.WideBatteryLimitSlider();
-                _chargeSlider = new Slider { Minimum = 40, Maximum = 100, Value = gcuSliderValue, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), Style = (Style)FindResource("RoundSlider"), Visibility = gcuSliderOn ? Visibility.Visible : Visibility.Collapsed };
+                bool showGcuSlider = gcuSliderOn && WpfBackend.ChargeLimitSliderAllowed;
+                _chargeSlider = new Slider
+                {
+                    Minimum = 40,
+                    Maximum = 100,
+                    Value = gcuSliderValue,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0),
+                    Style = (Style)FindResource("RoundSlider"),
+                    Visibility = showGcuSlider ? Visibility.Visible : Visibility.Collapsed
+                };
                 _chargeSlider.ValueChanged += (_, _) =>
                 {
                     if (_syncingChargeSlider)
                     {
                         return;
                     }
-                    _owner.WideSetBatteryLimitSlider((int)Math.Round(_chargeSlider.Value));
-                    if (_chargeSliderText != null) _chargeSliderText.Text = (int)Math.Round(_chargeSlider.Value) + "%";
+                    int val = (int)Math.Round(_chargeSlider.Value);
+                    _owner.WideSetBatteryLimitSlider(val);
+                    if (_chargeSliderText != null) _chargeSliderText.Text = val + "%";
                 };
-                _chargeSliderText = new TextBlock { Text = gcuSliderValue + "%", Style = (Style)FindResource("MutedText"), Width = 46, VerticalAlignment = VerticalAlignment.Center, Visibility = gcuSliderOn ? Visibility.Visible : Visibility.Collapsed };
-                Grid gcuSliderRow = new() { Margin = new Thickness(0, 6, 0, 0), Visibility = gcuSliderOn ? Visibility.Visible : Visibility.Collapsed };
+                _chargeSliderText = new TextBlock
+                {
+                    Text = gcuSliderValue + "%",
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Width = 42,
+                    TextAlignment = TextAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Visibility = showGcuSlider ? Visibility.Visible : Visibility.Collapsed
+                };
+                _chargeSliderText.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                _chargeSliderText.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
+                Grid gcuSliderRow = new() { Margin = new Thickness(0, 6, 0, 0), Visibility = showGcuSlider ? Visibility.Visible : Visibility.Collapsed };
                 _chargeSliderRow = gcuSliderRow;
                 gcuSliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 gcuSliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 Grid.SetColumn(_chargeSliderText, 1);
                 gcuSliderRow.Children.Add(_chargeSlider);
                 gcuSliderRow.Children.Add(_chargeSliderText);
-                battery.Children.Add(gcuSliderRow);
+                batteryLeft.Children.Add(gcuSliderRow);
             }
         }
 
         _bluetoothBatteryText = new TextBlock
         {
             Style = (Style)FindResource("MutedText"),
-            Margin = new Thickness(0, 3, 0, 0),
+            Margin = new Thickness(0, 4, 0, 0),
             TextWrapping = TextWrapping.Wrap
         };
         UpdateBluetoothBatteryGap();
         RefreshBluetoothBattery(_owner.BluetoothBatterySummary);
-        battery.Children.Add(_bluetoothBatteryText);
+        batteryLeft.Children.Add(_bluetoothBatteryText);
+
+        // 右侧电池详细遥测区：电量大图 + 电量条 + 供电/功率/电压/容量/循环实时读数。
+        StackPanel batteryRight = new() { VerticalAlignment = VerticalAlignment.Center };
+        DockPanel batteryReadoutHeader = new() { LastChildFill = false };
+        _batteryPercentBig = new TextBlock
+        {
+            Text = batteryPercent is >= 0 and <= 100 ? batteryPercent + "%" : "—",
+            FontSize = 24,
+            FontWeight = FontWeights.Bold,
+            VerticalAlignment = VerticalAlignment.Bottom
+        };
+        _batteryPercentBig.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+        _batteryPercentBig.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
+        DockPanel.SetDock(_batteryPercentBig, Dock.Left);
+        batteryReadoutHeader.Children.Add(_batteryPercentBig);
+        _batteryStateBadge = new TextBlock
+        {
+            Text = "",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(6, 0, 0, 3)
+        };
+        _batteryStateBadge.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        DockPanel.SetDock(_batteryStateBadge, Dock.Right);
+        batteryReadoutHeader.Children.Add(_batteryStateBadge);
+        batteryRight.Children.Add(batteryReadoutHeader);
+
+        _batteryLevelBar = new RoundedBar
+        {
+            Height = 7,
+            Maximum = 100,
+            Animate = true,
+            Margin = new Thickness(0, 6, 0, 10)
+        };
+        _batteryLevelBar.SetValue(Math.Max(0, batteryPercent), 100);
+        batteryRight.Children.Add(_batteryLevelBar);
+
+        TextBlock AddBatteryMetricRow(string label)
+        {
+            Grid row = new() { Margin = new Thickness(0, 0, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock keyText = new()
+            {
+                Text = label,
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            keyText.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+            TextBlock valText = new()
+            {
+                Text = "—",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                TextAlignment = TextAlignment.Right,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            valText.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            valText.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
+            Grid.SetColumn(valText, 1);
+            row.Children.Add(keyText);
+            row.Children.Add(valText);
+            batteryRight.Children.Add(row);
+            return valText;
+        }
+
+        _batterySourceValue = AddBatteryMetricRow(WpfStrings.L("供电", "Power"));
+        _batteryRateValue = AddBatteryMetricRow(WpfStrings.L("功率", "Rate"));
+        _batteryVoltageValue = AddBatteryMetricRow(WpfStrings.L("电压", "Voltage"));
+        _batteryCapacityValue = AddBatteryMetricRow(WpfStrings.L("容量", "Capacity"));
+        _batteryCycleValue = AddBatteryMetricRow(WpfStrings.L("循环", "Cycles"));
+
+        Border batteryRightPane = new()
+        {
+            BorderThickness = new Thickness(1, 0, 0, 0),
+            Padding = new Thickness(12, 2, 0, 2),
+            Child = batteryRight
+        };
+        batteryRightPane.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
+
+        Grid batteryLayout = new();
+        batteryLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        batteryLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
+        batteryLeft.Margin = new Thickness(0, 0, 12, 0);
+        Grid.SetColumn(batteryLeft, 0);
+        Grid.SetColumn(batteryRightPane, 1);
+        batteryLayout.Children.Add(batteryLeft);
+        batteryLayout.Children.Add(batteryRightPane);
 
         BatteryCardHost.Content = new Border
         {
             Style = (Style)FindResource("Card"),
-            Margin = new Thickness(2),
-            Padding = new Thickness(14, 11, 14, 11),
-            Child = battery
+            Margin = new Thickness(3),
+            Padding = new Thickness(16, 12, 16, 12),
+            Child = batteryLayout
         };
+        RefreshBatteryTelemetryPanel();
 
         (string displayInfo, int currentHz, int maxHz, bool auto, int brightness) = _owner.WideDisplay();
         DisplayInfoText.Text = displayInfo;
@@ -2299,7 +2460,7 @@ public partial class MainWindow : Window
         _miniledRowAdded = false;
         for (int i = DisplayInfoRow.Children.Count - 1; i >= 0; i--)
         {
-            if (Grid.GetColumn(DisplayInfoRow.Children[i]) == 2)
+            if (!ReferenceEquals(DisplayInfoRow.Children[i], DisplayInfoText))
             {
                 DisplayInfoRow.Children.RemoveAt(i);
             }
@@ -2338,7 +2499,7 @@ public partial class MainWindow : Window
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetColumn(_autoRefresh, 2);
+            Grid.SetColumn(_autoRefresh, 1);
             DisplayInfoRow.Children.Add(_autoRefresh);
             _autoRefresh.Click += (_, _) => _owner?.WideSetAutoRefresh(_autoRefresh.IsChecked == true);
         }
@@ -2453,6 +2614,214 @@ public partial class MainWindow : Window
         _displayToggleRow = miniledRow;
         _miniledLabel = miniledLabel;
         _overdriveLabel = overdriveLabel;
+
+        // 首页显示卡集成快捷显示器设置：屏幕校色 + 色彩增强（与屏幕页双向同步）。
+        BuildHomeDisplayQuickSettings();
+    }
+
+    private void BuildHomeDisplayQuickSettings()
+    {
+        if (_owner == null) return;
+        _homeCalibSignature = "";
+        _homeEffectSignature = "";
+
+        Border divider = new()
+        {
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(0, 10, 0, 0),
+            Padding = new Thickness(0, 9, 0, 0)
+        };
+        divider.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
+
+        Grid quickGrid = new();
+        quickGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        quickGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+        quickGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        // 屏幕校色
+        StackPanel calibCol = new();
+        _homeCalibSwitch = new CheckBox
+        {
+            Content = WpfStrings.L("屏幕校色", "Color calibration"),
+            Style = (Style)FindResource("HeaderSwitch"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _homeCalibSwitch.Click += async (_, _) =>
+        {
+            if (_syncingHomeDisplayQuick || _owner == null || _homeCalibSwitch == null) return;
+            bool target = _homeCalibSwitch.IsChecked == true;
+            if (!IsWideBackendConnected)
+            {
+                bool localIcc = MROToolkit.Display.IccHelper.HasFactoryIccFile()
+                    || MROToolkit.Display.IccHelper.ListCustomIccFiles().Count > 0;
+                if (localIcc)
+                {
+                    bool ok = await _owner.SetLocalCalibrationEnabledAsync(target);
+                    if (!ok)
+                    {
+                        _homeCalibSwitch.IsChecked = !target;
+                        StatusText.Text = WpfStrings.DisplayCalibrationFailed;
+                    }
+                    RefreshHomeDisplayQuickSettings();
+                    return;
+                }
+                _homeCalibSwitch.IsChecked = !target;
+                StatusText.Text = WpfStrings.StatusCalibrationNeedsBackend;
+                return;
+            }
+            _owner.WideSetCalibrationEnabled(target);
+            RefreshHomeDisplayQuickSettings();
+        };
+        _homeCalibCombo = new ComboBox
+        {
+            Style = (Style)FindResource("RoundCombo"),
+            Height = 28,
+            FontSize = 11.5,
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+        _homeCalibCombo.SelectionChanged += (_, _) =>
+        {
+            if (_syncingHomeDisplayQuick || _owner == null || _homeCalibCombo == null) return;
+            if (_homeCalibCombo.SelectedItem is ComboBoxItem { Tag: int idx })
+            {
+                _owner.WideSetCalibrationIndex(idx);
+            }
+        };
+        calibCol.Children.Add(_homeCalibSwitch);
+        calibCol.Children.Add(_homeCalibCombo);
+        Grid.SetColumn(calibCol, 0);
+        quickGrid.Children.Add(calibCol);
+
+        // 色彩增强
+        StackPanel effectCol = new();
+        _homeEffectSwitch = new CheckBox
+        {
+            Content = WpfStrings.L("色彩增强", "Color enhancement"),
+            Style = (Style)FindResource("HeaderSwitch"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _homeEffectSwitch.Click += (_, _) =>
+        {
+            if (_syncingHomeDisplayQuick || _owner == null || _homeEffectSwitch == null) return;
+            bool target = _homeEffectSwitch.IsChecked == true;
+            if (!IsWideBackendConnected)
+            {
+                _homeEffectSwitch.IsChecked = !target;
+                StatusText.Text = WpfStrings.StatusEffectNeedsBackend;
+                return;
+            }
+            _owner.WideSetDisplayEffectEnabled(target);
+            RefreshHomeDisplayQuickSettings();
+        };
+        _homeEffectCombo = new ComboBox
+        {
+            Style = (Style)FindResource("RoundCombo"),
+            Height = 28,
+            FontSize = 11.5,
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+        _homeEffectCombo.SelectionChanged += (_, _) =>
+        {
+            if (_syncingHomeDisplayQuick || _owner == null || _homeEffectCombo == null) return;
+            if (_homeEffectCombo.SelectedItem is ComboBoxItem { Tag: int idx })
+            {
+                _owner.WideSetDisplayEffectIndex(idx);
+            }
+        };
+        effectCol.Children.Add(_homeEffectSwitch);
+        effectCol.Children.Add(_homeEffectCombo);
+        Grid.SetColumn(effectCol, 2);
+        quickGrid.Children.Add(effectCol);
+
+        divider.Child = quickGrid;
+        DisplayDetailsPanel.Children.Add(divider);
+        RefreshHomeDisplayQuickSettings();
+    }
+
+    private void RefreshHomeDisplayQuickSettings()
+    {
+        if (_owner == null || _homeCalibSwitch == null || _homeCalibCombo == null
+            || _homeEffectSwitch == null || _homeEffectCombo == null)
+        {
+            return;
+        }
+        bool connected = IsWideBackendConnected;
+        bool localIcc = MROToolkit.Display.IccHelper.HasFactoryIccFile()
+            || MROToolkit.Display.IccHelper.ListCustomIccFiles().Count > 0;
+        bool calibEditable = connected || localIcc;
+
+        _syncingHomeDisplayQuick = true;
+        try
+        {
+            (bool calibOn, (string Label, object? Tag)[] calibOpts, int calibSel) = _owner.WideCalibration();
+            _homeCalibSwitch.IsChecked = calibOn;
+            _homeCalibSwitch.IsEnabled = calibEditable;
+            string calibSig = string.Join("\u0001", calibOpts.Select(o => o.Label));
+            if (calibSig != _homeCalibSignature)
+            {
+                _homeCalibSignature = calibSig;
+                _homeCalibCombo.Items.Clear();
+                for (int i = 0; i < calibOpts.Length; i++)
+                {
+                    _homeCalibCombo.Items.Add(new ComboBoxItem { Content = calibOpts[i].Label, Tag = i });
+                }
+            }
+            _homeCalibCombo.SelectedIndex = calibOpts.Length == 0 ? -1 : Math.Clamp(calibSel, 0, calibOpts.Length - 1);
+            _homeCalibCombo.IsEnabled = calibEditable && calibOpts.Length > 0;
+
+            bool effectSupported = _owner.WideDisplayEffectSupported;
+            (bool effectOn, (string Label, object? Tag)[] effectOpts, int effectSel) = _owner.WideDisplayEffect();
+            _homeEffectSwitch.IsChecked = effectOn;
+            _homeEffectSwitch.IsEnabled = connected && effectSupported;
+            string effectSig = string.Join("\u0001", effectOpts.Select(o => o.Label));
+            if (effectSig != _homeEffectSignature)
+            {
+                _homeEffectSignature = effectSig;
+                _homeEffectCombo.Items.Clear();
+                for (int i = 0; i < effectOpts.Length; i++)
+                {
+                    _homeEffectCombo.Items.Add(new ComboBoxItem { Content = effectOpts[i].Label, Tag = i });
+                }
+            }
+            _homeEffectCombo.SelectedIndex = effectOpts.Length == 0 ? -1 : Math.Clamp(effectSel, 0, effectOpts.Length - 1);
+            _homeEffectCombo.IsEnabled = connected && effectSupported && effectOpts.Length > 0;
+        }
+        finally
+        {
+            _syncingHomeDisplayQuick = false;
+        }
+    }
+
+    private void RefreshBatteryTelemetryPanel()
+    {
+        if (_batteryPercentBig == null || _batteryLevelBar == null || _batteryStateBadge == null
+            || _batterySourceValue == null || _batteryRateValue == null
+            || _batteryVoltageValue == null || _batteryCapacityValue == null || _batteryCycleValue == null)
+        {
+            return;
+        }
+        var snap = PowerStatusService.ReadBatteryTelemetry();
+        _batteryPercentBig.Text = snap.Percent is >= 0 and <= 100 ? snap.Percent + "%" : "—";
+        _batteryLevelBar.SetValue(snap.Percent is >= 0 and <= 100 ? snap.Percent : 0, 100);
+        _batteryStateBadge.Text = snap.Abnormal
+            ? WpfStrings.BatteryAbnormal
+            : snap.StateText;
+        if (snap.Abnormal)
+        {
+            _batteryStateBadge.Foreground = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+        }
+        else
+        {
+            _batteryStateBadge.SetResourceReference(TextBlock.ForegroundProperty,
+                snap.IsCharging ? "AccentBrush" : "MutedBrush");
+        }
+        _batterySourceValue.Text = snap.PowerSource;
+        _batterySourceValue.ToolTip = snap.PowerSource;
+        _batteryRateValue.Text = snap.RateText;
+        _batteryVoltageValue.Text = snap.VoltageText;
+        _batteryCapacityValue.Text = snap.CapacityText;
+        _batteryCapacityValue.ToolTip = snap.CapacityText;
+        _batteryCycleValue.Text = snap.CycleText;
     }
 
     private void BuildRefreshRateButtons(int[] rates, int currentHz)
@@ -3501,6 +3870,7 @@ public partial class MainWindow : Window
         {
             BatteryGlyph.Apply(_batteryGlyph, batteryPercent);
         }
+        RefreshBatteryTelemetryPanel();
         for (int i = 0; i < _batteryModeButtons.Count; i++)
         {
             _batteryModeButtons[i].IsChecked = i == batteryMode;
@@ -3538,7 +3908,11 @@ public partial class MainWindow : Window
         }
         if (_autoRefresh != null) _autoRefresh.IsChecked = auto;
         using (MROToolkit.Desktop.Services.UiTrace.Phase("home-liquid")) { RefreshLiquidCooling(); }
-        using (MROToolkit.Desktop.Services.UiTrace.Phase("home-screen")) { RefreshScreenControls(); }
+        using (MROToolkit.Desktop.Services.UiTrace.Phase("home-screen"))
+        {
+            RefreshScreenControls();
+            RefreshHomeDisplayQuickSettings();
+        }
         (bool limitEnabled2, string lowText2, string highText2, string limitStatus2, bool experiment2) = MROToolkit.Desktop.Services.UiTrace.Measure("home-charge-limit", () => _owner.WideChargeLimit());
         if (_chargeLimitSwitch != null) _chargeLimitSwitch.IsChecked = limitEnabled2;
         if (_chargeLow != null && !_chargeLow.IsKeyboardFocusWithin) _chargeLow.Text = lowText2;
@@ -3546,6 +3920,10 @@ public partial class MainWindow : Window
         if (_chargeStatus != null) _chargeStatus.Text = limitStatus2;
         if (_chargeExperiment != null) _chargeExperiment.IsChecked = experiment2;
         (bool sliderOn, int sliderValue) = _owner.WideBatteryLimitSlider();
+        if (_chargeGatePin != null)
+        {
+            _chargeGatePin.Refresh(sliderOn && WpfBackend.ChargeLimitSliderAllowed);
+        }
         if (_chargeSlider != null)
         {
             _chargeSlider.Visibility = (sliderOn && WpfBackend.ChargeLimitSliderAllowed) ? Visibility.Visible : Visibility.Collapsed;

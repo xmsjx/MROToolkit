@@ -15,6 +15,18 @@ internal sealed record PowerStatusSnapshot(
     bool LocalSamplingUnavailable,
     bool SourceKnown = true);
 
+/// <summary>首页电池卡片右侧实时遥测快照（全真实读数，不含虚构数据）。</summary>
+internal sealed record BatteryTelemetrySnapshot(
+    int Percent,
+    string StateText,
+    bool IsCharging,
+    string PowerSource,
+    string RateText,
+    string VoltageText,
+    string CapacityText,
+    string CycleText,
+    bool Abnormal);
+
 /// <summary>
 ///  电源/电池静态采样的唯一 WPF 服务入口（ 的补充）。
 /// <para>旧 <c>HardwareControl</c> 的采样 API 仍属业务程序集；窗口不再直接散读静态字段。</para>
@@ -95,6 +107,82 @@ internal static class PowerStatusService
         string health = SettingsText.BatteryHealthText(WpfBackend.HwOrProgram);
         if (!string.IsNullOrWhiteSpace(health)) details.Add(health);
         return (percent, source, string.Join("  ·  ", details));
+    }
+
+    internal static BatteryTelemetrySnapshot ReadBatteryTelemetry()
+    {
+        var power = Read();
+        var status = HardwareControl.BatteryStatus;
+        var hw = WpfBackend.HwOrProgram;
+        int percent = power.Percent >= 0 ? power.Percent : WpfBackend.OverlayBatteryPercent(power);
+        if (percent is < 0 or > 100) percent = -1;
+
+        string stateText = !power.SourceKnown
+            ? WpfStrings.L("状态未知", "Unknown")
+            : power.Charging
+                ? WpfStrings.BatteryCharging
+                : power.AcOnline
+                    ? (percent >= 95 ? WpfStrings.BatteryFull : WpfStrings.BatteryNotCharging)
+                    : WpfStrings.BatteryDischarging;
+
+        string powerSource;
+        if (!power.SourceKnown)
+        {
+            powerSource = "—";
+        }
+        else if (!power.AcOnline)
+        {
+            powerSource = WpfStrings.OverlayBatteryPower;
+        }
+        else
+        {
+            var adapter = WpfBackend.DescribePowerInput(true, power);
+            if (adapter.Kind == WpfBackend.PowerInputKindTypeC)
+                powerSource = adapter.Watts > 0 ? $"USB-C {adapter.Watts}W" : WpfStrings.OverlayUsbCPower;
+            else if (adapter.Kind == WpfBackend.PowerInputKindBarrel || adapter.Kind == WpfBackend.PowerInputKindBarrelAndTypeC)
+                powerSource = adapter.Watts > 0 ? $"DC {adapter.Watts}W" : WpfStrings.OverlayAcPower;
+            else
+                powerSource = WpfStrings.OverlayAcPower;
+        }
+
+        string rateText = "—";
+        if (power.BatteryRateWatts is decimal watts && watts != 0 && (watts > 0) == power.Charging)
+        {
+            rateText = (watts > 0 ? "+" : "-") + Math.Abs(watts).ToString("0.0") + " W";
+        }
+        else if (power.AcOnline && !power.Charging)
+        {
+            rateText = "0.0 W";
+        }
+
+        string voltageText = status?.VoltageMillivolts is > 0 and < 100000 and var mv
+            ? (mv / 1000.0).ToString("0.00") + " V"
+            : "—";
+
+        string capacityText = "—";
+        if (SettingsText.HasMeaningfulCapacity(hw?.BatteryCapacityText))
+        {
+            capacityText = hw!.BatteryCapacityText.Trim();
+        }
+        else if (status?.CapacityMilliwattHours is > 0 and < 500000 and var mwh)
+        {
+            capacityText = (mwh / 1000.0).ToString("0.#") + " Wh";
+        }
+
+        string cycleText = hw != null && hw.BatteryCycleCount >= 0
+            ? string.Format(WpfStrings.L("{0} 次", "{0}"), hw.BatteryCycleCount)
+            : "—";
+
+        return new BatteryTelemetrySnapshot(
+            percent,
+            stateText,
+            power.Charging,
+            powerSource,
+            rateText,
+            voltageText,
+            capacityText,
+            cycleText,
+            hw?.BatteryAbnormal == true);
     }
 
     internal static void ObservePowerWall()

@@ -5,8 +5,8 @@
              FontFamily="{DynamicResource AppFontFamily}">
     <UserControl.Resources>
         <Style x:Key="Card" TargetType="Border" BasedOn="{StaticResource Card}">
-            <Setter Property="Margin" Value="2" />
-            <Setter Property="Padding" Value="14,11" />
+            <Setter Property="Margin" Value="3" />
+            <Setter Property="Padding" Value="16,12" />
         </Style>
         <Style x:Key="PageTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="20" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
         <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionTitle}" />
@@ -21,16 +21,16 @@
             <Setter Property="MinWidth" Value="0" />
         </Style>
         <DataTemplate x:Key="WideModeContent">
-            <StackPanel VerticalAlignment="Center">
-                <Path Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Path Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"
                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
                       StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Data="{Binding Icon, RelativeSource={RelativeSource AncestorType=local:PerformanceModeButton}}" />
-                <TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,5,0,0" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" TextAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
             </StackPanel>
         </DataTemplate>
         <Style x:Key="WideModeSegment" TargetType="local:PerformanceModeButton" BasedOn="{StaticResource HomePerfSegment}">
-            <Setter Property="Height" Value="68" />
+            <Setter Property="Height" Value="50" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="Margin" Value="4,0" />
             <Setter Property="FontSize" Value="14" />
@@ -62,9 +62,9 @@
                         <Grid x:Name="HomeContentRoot">
                         <Grid x:Name="HomeStack">
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="*" MinHeight="244" MaxHeight="340" />
                                 <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
@@ -127,25 +127,27 @@
                                     <ColumnDefinition x:Name="HomeDisplayGap" Width="0" />
                                     <ColumnDefinition x:Name="HomeBatteryColumn" Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Border x:Name="HomeDisplayCard" Grid.Column="0" Style="{StaticResource Card}" Margin="2">
+                                <Border x:Name="HomeDisplayCard" Grid.Column="0" Style="{StaticResource Card}">
                                     <StackPanel>
-                                        <Grid x:Name="DisplayInfoRow" Margin="0,0,0,8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <DockPanel VerticalAlignment="Center">
+                                            <Button x:Name="HomeDisplayMoreButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Height="24" Padding="9,0" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Border Width="4" Height="16" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" Visibility="{DynamicResource RhineMarkerVisibility}" Margin="0,0,8,0" VerticalAlignment="Center" />
                                                 <Viewbox Width="16" Height="16" Margin="0,0,7,0" VerticalAlignment="Center">
                                                     <Path Data="{StaticResource DisplayCardIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" />
                                                 </Viewbox>
                                                 <TextBlock Text="{x:Static loc:WpfStrings.TraySensorTooltipCheck_Content}" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
                                             </StackPanel>
-                                            <TextBlock x:Name="DisplayInfoText" Grid.Column="1" Text="—" Style="{StaticResource MutedText}" FontFamily="{DynamicResource DataFontFamily}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                        <Grid x:Name="DisplayInfoRow" Margin="0,4,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="DisplayInfoText" Text="—" Style="{StaticResource MutedText}" FontFamily="{DynamicResource DataFontFamily}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         </Grid>
                                         <WrapPanel x:Name="DisplayRefreshPanel" Orientation="Horizontal" />
-                                        <StackPanel x:Name="DisplayDetailsPanel" Margin="0,4,0,0" />
+                                        <StackPanel x:Name="DisplayDetailsPanel" Margin="0,6,0,0" />
                                     </StackPanel>
                                 </Border>
                                 <ContentControl x:Name="BatteryCardHost" Grid.Column="2" />

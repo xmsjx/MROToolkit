@@ -33,6 +33,7 @@ public partial class MainWindow
     private ColumnDefinition HomeDisplayGap = null!;
     private ColumnDefinition HomeBatteryColumn = null!;
     private Border HomeDisplayCard = null!;
+    private Button HomeDisplayMoreButton = null!;
     private Grid DisplayInfoRow = null!;
     private TextBlock DisplayInfoText = null!;
     private WrapPanel DisplayRefreshPanel = null!;
@@ -98,6 +99,9 @@ public partial class MainWindow
         HomeDisplayGap = _homeView.HomeDisplayGap;
         HomeBatteryColumn = _homeView.HomeBatteryColumn;
         HomeDisplayCard = _homeView.HomeDisplayCard;
+        HomeDisplayMoreButton = _homeView.HomeDisplayMoreButton;
+        HomeDisplayMoreButton.Content = WpfStrings.L("详细设置 →", "More →");
+        HomeDisplayMoreButton.Click += (_, _) => ApplyPage("screen");
         DisplayInfoRow = _homeView.DisplayInfoRow;
         DisplayInfoText = _homeView.DisplayInfoText;
         DisplayRefreshPanel = _homeView.DisplayRefreshPanel;
