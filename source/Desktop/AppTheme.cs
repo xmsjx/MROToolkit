@@ -7,6 +7,7 @@ namespace MROToolkit.Desktop;
 
 internal static class AppTheme
 {
+    internal const string StyleConfigKey = "ui_style";
     internal const string DarkWindowBackgroundHex = "#0B0D10";
     // Miuix light surface and surfaceContainer colors.
     internal const string LightWindowBackgroundHex = "#F7F7F7";
@@ -14,6 +15,9 @@ internal static class AppTheme
 
     private static readonly Lazy<BitmapImage> LightIcon = new(() => LoadIcon("app.png"));
     private static readonly Lazy<BitmapImage> DarkIcon = new(() => LoadIcon("app-dark.png"));
+    private static readonly FontFamily RhineMonoFont = new("Cascadia Mono, JetBrains Mono, Consolas, Courier New");
+
+    private static bool _styleInitialized;
 
     internal static event Action? ShellIconChanged;
     internal static event Action? ThemeChanged;
@@ -26,6 +30,59 @@ internal static class AppTheme
     };
 
     internal static bool IsDark { get; private set; } = true;
+    internal static bool IsRhine { get; private set; }
+
+    internal static Color DefaultAccentColor => IsRhine
+        ? (IsDark ? Color.FromRgb(0xFF, 0x7A, 0x2F) : Color.FromRgb(0xFF, 0x6B, 0x1A))
+        : Color.FromRgb(0x3B, 0x82, 0xF6);
+
+    internal static bool ReadSavedRhineStyle()
+    {
+        try
+        {
+            string? raw = AppConfig.GetString(StyleConfigKey);
+            return string.Equals(raw?.Trim(), "rhine", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static void ApplyStyle(bool rhine, bool save = true)
+    {
+        _styleInitialized = true;
+        IsRhine = rhine;
+        if (save)
+        {
+            try
+            {
+                AppConfig.Set(StyleConfigKey, rhine ? "rhine" : "standard");
+                AppConfig.Flush();
+            }
+            catch
+            {
+            }
+        }
+        Apply(IsDark);
+    }
+
+    private static Color ResolveEffectiveAccent(ResourceDictionary resources)
+    {
+        try
+        {
+            string? saved = AppConfig.GetString("ui_accent_color");
+            if (!string.IsNullOrWhiteSpace(saved))
+            {
+                return (Color)ColorConverter.ConvertFromString(saved);
+            }
+            return DefaultAccentColor;
+        }
+        catch
+        {
+            return resources["AccentColor"] is Color color ? color : DefaultAccentColor;
+        }
+    }
     internal static bool ShellIsDark
     {
         get
@@ -101,10 +158,17 @@ internal static class AppTheme
 
     internal static void Apply(bool dark)
     {
+        if (!_styleInitialized)
+        {
+            IsRhine = ReadSavedRhineStyle();
+            _styleInitialized = true;
+        }
         IsDark = dark;
         ResourceDictionary resources = Application.Current.Resources;
         BitmapImage icon = dark ? DarkIcon.Value : LightIcon.Value;
-        Color accent = resources["AccentColor"] is Color color ? color : Color.FromRgb(59, 130, 246);
+        Color accent = ResolveEffectiveAccent(resources);
+        resources["AccentColor"] = accent;
+        resources["AccentBrush"] = new SolidColorBrush(accent);
         ApplyToggleAccent(resources, accent);
         ApplySliderAccent(resources, accent);
         ApplyFormControlTheme(resources, dark);
@@ -118,6 +182,132 @@ internal static class AppTheme
             resources["AppIconAccent"] = icon;
         }
         RefreshShellIcon();
+        ApplyStyleTokens(resources, dark);
+        if (IsRhine)
+        {
+            ApplyRhinePalette(resources, dark);
+        }
+        else
+        {
+            ApplyStandardPalette(resources, dark);
+        }
+        ApplySurfaceOpacity();
+        ThemeChanged?.Invoke();
+    }
+
+    private static void ApplyStyleTokens(ResourceDictionary resources, bool dark)
+    {
+        if (IsRhine)
+        {
+            resources["CardCornerRadius"] = new CornerRadius(12);
+            resources["CardBorderThickness"] = new Thickness(0.8);
+            resources["SwitchTrackRadius"] = 4.0;
+            resources["SwitchKnobRadius"] = 2.5;
+            resources["SmallSwitchTrackRadius"] = 3.0;
+            resources["SmallSwitchKnobRadius"] = 2.0;
+            resources["SliderThumbCornerRadius"] = new CornerRadius(3.5);
+            resources["SliderThumbInnerRadius"] = 2.0;
+            resources["RhineMarkerVisibility"] = Visibility.Visible;
+            resources["RhineMarkerBrush"] = Brush(dark ? "#FF7A2F" : "#FF6B1A");
+            resources["DataFontFamily"] = RhineMonoFont;
+            return;
+        }
+
+        resources["CardCornerRadius"] = new CornerRadius(16);
+        resources["CardBorderThickness"] = new Thickness(1);
+        resources["SwitchTrackRadius"] = 10.0;
+        resources["SwitchKnobRadius"] = 10.0;
+        resources["SmallSwitchTrackRadius"] = 7.0;
+        resources["SmallSwitchKnobRadius"] = 7.0;
+        resources["SliderThumbCornerRadius"] = new CornerRadius(9);
+        resources["SliderThumbInnerRadius"] = 5.0;
+        resources["RhineMarkerVisibility"] = Visibility.Collapsed;
+        resources["RhineMarkerBrush"] = Brushes.Transparent;
+        resources["DataFontFamily"] = resources["AppFontFamily"];
+    }
+
+    private static void ApplyRhinePalette(ResourceDictionary resources, bool dark)
+    {
+        resources["CardStrokeBrush"] = Brush(dark ? "#374351" : "#CBC6B9");
+        resources["ButtonStrokeBrush"] = Brush(dark ? "#374351" : "#CBC6B9");
+        if (dark)
+        {
+            ApplyToggleTheme(resources, dark: true);
+            resources["ToggleSwitchFillOff"] = Brush("#FF242D3B");
+            resources["ToggleSwitchContentForeground"] = Brush("#FFF1F3F6");
+            resources["WindowBgBrush"] = Brush("#0B0D11");
+            resources["RhinePaperBrush"] = Brush("#0B0D11");
+            resources["RhineGridLineBrush"] = Brush("#171B22");
+            resources["RhineRimBrush"] = Brush("#374351");
+            resources["RhineCrosshairBrush"] = Brush("#6B8A92A0");
+            resources["CardBrush"] = Brush("#FF191F29");
+            resources["HeaderActionButtonBrush"] = Brush("#FF191F29");
+            resources["ButtonFeedbackBrush"] = Brush("#FFFFFFFF");
+            resources["CardBorderBrush"] = Brush("#374351");
+            resources["NavHoverBrush"] = Brush("#18FFFFFF");
+            resources["NavSelectionBrush"] = Brush("#FF232C3A");
+            resources["TextBrush"] = Brush("#F1F3F6");
+            resources["MutedBrush"] = Brush("#8A92A0");
+            resources["HeaderStatBrush"] = Brush("#D7DDE6");
+            resources["TrackBrush"] = Brush("#242D3B");
+            resources["WideSwitchCardBrush"] = Brush("#FF191F29");
+            resources["WideSwitchRowBrush"] = Brush("#FF131820");
+            resources["WideSwitchRowHoverBrush"] = Brush("#FF232C3A");
+            resources["WideSwitchTrackBrush"] = Brush("#FF2C3747");
+            resources["PopupBrush"] = Brush("#F5191F29");
+            resources["GpuOverclockOffBackgroundBrush"] = Brush("#FF242D3B");
+            resources["GpuOverclockOffForegroundBrush"] = Brush("#D7DDE6");
+            resources["GpuOverclockOnBackgroundBrush"] = Brush("#44FF7A2F");
+            resources["GpuOverclockOnBorderBrush"] = Brush("#FF7A2F");
+            resources["GpuOverclockOnForegroundBrush"] = Brush("#FFB080");
+            resources["LightingPreviewBoardBrush"] = Brush("#0B0D11");
+            resources["LightingPreviewPanelBrush"] = Brush("#191F29");
+            resources["LightingPreviewControlBrush"] = Brush("#232C3A");
+            resources["LightingPreviewSelectedBrush"] = Brush("#33FF7A2F");
+            resources["LightingPreviewKeyOffBrush"] = Brush("#131820");
+            resources["LightingPreviewLineBrush"] = Brush("#374351");
+        }
+        else
+        {
+            ApplyToggleTheme(resources, dark: false);
+            resources["ToggleSwitchFillOff"] = Brush("#FFD5CFC2");
+            resources["ToggleSwitchContentForeground"] = Brush("#FF16181A");
+            resources["WindowBgBrush"] = Brush("#F4F1EA");
+            resources["RhinePaperBrush"] = Brush("#F4F1EA");
+            resources["RhineGridLineBrush"] = Brush("#E5E0D5");
+            resources["RhineRimBrush"] = Brush("#CBC6B9");
+            resources["RhineCrosshairBrush"] = Brush("#6B6B6860");
+            resources["CardBrush"] = Brush("#FFFCFAF4");
+            resources["HeaderActionButtonBrush"] = Brush("#FFFCFAF4");
+            resources["ButtonFeedbackBrush"] = Brush("#FF16181A");
+            resources["CardBorderBrush"] = Brush("#CBC6B9");
+            resources["NavHoverBrush"] = Brush("#FFEAE5DA");
+            resources["NavSelectionBrush"] = Brush("#FFEBE5D9");
+            resources["TextBrush"] = Brush("#16181A");
+            resources["MutedBrush"] = Brush("#6B6860");
+            resources["HeaderStatBrush"] = Brush("#363532");
+            resources["TrackBrush"] = Brush("#E5E0D5");
+            resources["WideSwitchCardBrush"] = Brush("#FFFCFAF4");
+            resources["WideSwitchRowBrush"] = Brush("#FFF4F1EA");
+            resources["WideSwitchRowHoverBrush"] = Brush("#FFEAE5DA");
+            resources["WideSwitchTrackBrush"] = Brush("#FFD5CFC2");
+            resources["PopupBrush"] = Brush("#FFFCFAF4");
+            resources["GpuOverclockOffBackgroundBrush"] = Brush("#FFE5E0D5");
+            resources["GpuOverclockOffForegroundBrush"] = Brush("#16181A");
+            resources["GpuOverclockOnBackgroundBrush"] = Brush("#33FF6B1A");
+            resources["GpuOverclockOnBorderBrush"] = Brush("#FF6B1A");
+            resources["GpuOverclockOnForegroundBrush"] = Brush("#C44900");
+            resources["LightingPreviewBoardBrush"] = Brush("#EAE5DA");
+            resources["LightingPreviewPanelBrush"] = Brush("#FCFAF4");
+            resources["LightingPreviewControlBrush"] = Brush("#F4F1EA");
+            resources["LightingPreviewSelectedBrush"] = Brush("#26FF6B1A");
+            resources["LightingPreviewKeyOffBrush"] = Brush("#EFEAE0");
+            resources["LightingPreviewLineBrush"] = Brush("#CBC6B9");
+        }
+    }
+
+    private static void ApplyStandardPalette(ResourceDictionary resources, bool dark)
+    {
         resources["CardStrokeBrush"] = Brush(dark ? "#24FFFFFF" : "#0F000000");
         resources["ButtonStrokeBrush"] = dark
             ? GradientBrush("#12FFFFFF", "#18FFFFFF")
@@ -126,6 +316,7 @@ internal static class AppTheme
         {
             ApplyToggleTheme(resources, dark: true);
             resources["WindowBgBrush"] = Brush(DarkWindowBackgroundHex);
+            resources["RhinePaperBrush"] = Brush(DarkWindowBackgroundHex);
             resources["CardBrush"] = Brush("#FF343840");
             resources["HeaderActionButtonBrush"] = Brush("#FF3A3E46");
             resources["ButtonFeedbackBrush"] = Brush("#FFFFFFFF");
@@ -157,6 +348,7 @@ internal static class AppTheme
         {
             ApplyToggleTheme(resources, dark: false);
             resources["WindowBgBrush"] = Brush(LightWindowBackgroundHex);
+            resources["RhinePaperBrush"] = Brush(LightWindowBackgroundHex);
             resources["CardBrush"] = Brush(LightCardBackgroundHex);
             resources["HeaderActionButtonBrush"] = Brush("#FFE3E6EB");
             resources["ButtonFeedbackBrush"] = Brush("#FF000000");
@@ -184,8 +376,6 @@ internal static class AppTheme
             resources["LightingPreviewKeyOffBrush"] = Brush("#EDF3F6");
             resources["LightingPreviewLineBrush"] = Brush("#DCE6EB");
         }
-        ApplySurfaceOpacity();
-        ThemeChanged?.Invoke();
     }
 
     private static void ApplyToggleAccent(ResourceDictionary resources, Color color)
@@ -342,19 +532,39 @@ internal static class AppTheme
     {
         string prefix = wide ? "wide" : "mini";
         double buttonOpacity = Math.Clamp(AppConfig.Get(prefix + "_button_opacity", 60), 0, 100) / 100.0;
-        var normal = Brush(IsDark ? "#404040" : "#E1E4E8");
-        var hover = Brush(IsDark ? "#494949" : "#CFD4DA");
-        var header = Brush(IsDark ? "#3A3E46" : "#E3E6EB");
+        if (IsRhine)
+        {
+            buttonOpacity = Math.Max(0.86, buttonOpacity);
+        }
+        var normal = Brush(IsRhine
+            ? (IsDark ? "#131820" : "#F4F1EA")
+            : (IsDark ? "#404040" : "#E1E4E8"));
+        var hover = Brush(IsRhine
+            ? (IsDark ? "#232C3A" : "#EAE5DA")
+            : (IsDark ? "#494949" : "#CFD4DA"));
+        var header = Brush(IsRhine
+            ? (IsDark ? "#191F29" : "#FCFAF4")
+            : (IsDark ? "#3A3E46" : "#E3E6EB"));
         normal.Opacity = hover.Opacity = header.Opacity = buttonOpacity;
         resources["ButtonSurfaceBrush"] = normal;
         resources["ControlBrush"] = normal;
         resources["ControlHoverBrush"] = hover;
         resources["HeaderActionButtonBrush"] = header;
-        var dock = Brush(IsDark ? "#343840" : LightCardBackgroundHex);
-        dock.Opacity = Math.Clamp(AppConfig.Get(prefix + "_dock_opacity", 60), 0, 100) / 100.0;
+        string surfaceHex = IsRhine
+            ? (IsDark ? "#191F29" : "#FCFAF4")
+            : (IsDark ? "#343840" : LightCardBackgroundHex);
+        double dockOpacity = Math.Clamp(AppConfig.Get(prefix + "_dock_opacity", 60), 0, 100) / 100.0;
+        double cardOpacity = Math.Clamp(AppConfig.Get(prefix + "_card_opacity", 60), 0, 100) / 100.0;
+        if (IsRhine)
+        {
+            dockOpacity = Math.Max(0.90, dockOpacity);
+            cardOpacity = Math.Max(0.92, cardOpacity);
+        }
+        var dock = Brush(surfaceHex);
+        dock.Opacity = dockOpacity;
         resources["DockBrush"] = dock;
-        var card = Brush(IsDark ? "#343840" : LightCardBackgroundHex);
-        card.Opacity = Math.Clamp(AppConfig.Get(prefix + "_card_opacity", 60), 0, 100) / 100.0;
+        var card = Brush(surfaceHex);
+        card.Opacity = cardOpacity;
         resources["CardBrush"] = card;
         resources["WideSwitchCardBrush"] = card;
     }

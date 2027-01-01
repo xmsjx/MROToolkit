@@ -225,7 +225,9 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="20">
+    <Grid>
+        <local:RhineEngineeringGrid x:Name="RhineGrid" OpaquePaper="True" />
+        <Grid Margin="20">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="184" />
             <ColumnDefinition Width="20" />
@@ -397,6 +399,13 @@
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                         <ToggleButton x:Name="LightButton" Content="{x:Static loc:WpfStrings.ThemeButton_Content}" Style="{StaticResource ChoiceButton}" Click="Light_Click" />
                                         <ToggleButton x:Name="DarkButton" Content="{x:Static loc:WpfStrings.DarkButton_Content}" Style="{StaticResource ChoiceButton}" Click="Dark_Click" Margin="0" />
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,8,0,0">
+                                    <TextBlock x:Name="UiStyleLabel" Text="界面风格" VerticalAlignment="Center" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <ToggleButton x:Name="StyleStandardButton" Content="标准" Style="{StaticResource ChoiceButton}" Click="StyleStandard_Click" />
+                                        <ToggleButton x:Name="StyleRhineButton" Content="莱茵" Style="{StaticResource ChoiceButton}" Click="StyleRhine_Click" Margin="0" />
                                     </StackPanel>
                                 </Grid>
                                 <Grid Margin="0,8,0,0">
@@ -913,5 +922,6 @@
         </DockPanel>
         <TextBlock x:Name="StatusText" Grid.Column="2" Grid.Row="1" Text="{x:Static local:AppVersion.Display}"
                    Style="{StaticResource Hint}" Margin="0,12,12,0" TextWrapping="Wrap" />
+        </Grid>
     </Grid>
 </Window>

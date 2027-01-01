@@ -38,11 +38,13 @@
         </Style>
         <Style x:Key="StatText" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource HeaderStatBrush}" />
+            <Setter Property="FontFamily" Value="{DynamicResource DataFontFamily}" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <Style x:Key="RowLabel" TargetType="TextBlock" BasedOn="{StaticResource StatText}">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="FontFamily" Value="{DynamicResource AppFontFamily}" />
         </Style>
         <Style x:Key="BigSegment" TargetType="ToggleButton" BasedOn="{StaticResource SegmentButton}">
             <Setter Property="Padding" Value="16,12" />
@@ -278,6 +280,7 @@
     <Grid>
         <Image x:Name="BackgroundImage" Stretch="UniformToFill" Opacity="0.58" Visibility="Collapsed" />
         <Rectangle x:Name="BackgroundScrim" Fill="#99000000" Opacity="0.45" Visibility="Collapsed" />
+        <local:RhineEngineeringGrid x:Name="RhineGrid" OpaquePaper="True" />
 
         <Grid Margin="0">
             <Grid.RowDefinitions>
@@ -349,6 +352,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal">
+                                <Border Width="3.5" Height="15" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" Visibility="{DynamicResource RhineMarkerVisibility}" Margin="0,0,7,0" VerticalAlignment="Center" />
                                 <Path Data="{StaticResource PerformanceModeCardIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <TextBlock Text="{x:Static loc:WpfStrings.CustomModeWindow_Title}" Style="{StaticResource SectionHeader}" Margin="0" />
                             </StackPanel>
@@ -396,7 +400,7 @@
                     <!-- 快捷开关 -->
                     <Border x:Name="QuickSection" Style="{StaticResource MiniSectionCard}">
                       <StackPanel>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Path Data="{StaticResource QuickTilesHeaderIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_21}" Style="{StaticResource SectionHeader}" Margin="0" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Border Width="3.5" Height="15" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" Visibility="{DynamicResource RhineMarkerVisibility}" Margin="0,0,7,0" VerticalAlignment="Center" /><Path Data="{StaticResource QuickTilesHeaderIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_21}" Style="{StaticResource SectionHeader}" Margin="0" /></StackPanel>
                         <local:AdaptivePanel x:Name="QuickTileGrid" Margin="{StaticResource SectionButtonRowMargin}" AllowDrop="True">
                             <ToggleButton x:Name="FanTile" Style="{StaticResource Tile}" Tag="fanboost" Click="QuickTile_Click" IsChecked="True">
                                 <StackPanel>
@@ -451,7 +455,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Path Data="{StaticResource GpuModeCardIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,8,0" /><TextBlock x:Name="GpuSectionHeader" Text="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_15}" Style="{StaticResource SectionHeader}" Margin="0" /></StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Border Width="3.5" Height="15" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" Visibility="{DynamicResource RhineMarkerVisibility}" Margin="0,0,7,0" VerticalAlignment="Center" /><Path Data="{StaticResource GpuModeCardIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,8,0" /><TextBlock x:Name="GpuSectionHeader" Text="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_15}" Style="{StaticResource SectionHeader}" Margin="0" /></StackPanel>
                             <TextBlock x:Name="GpuStat" Grid.Column="1" Text="GPU —" Style="{StaticResource StatText}" />
                         </Grid>
                         <Grid x:Name="GpuModeRow" Margin="{StaticResource SectionButtonRowMargin}">
@@ -473,7 +477,7 @@
                     <Border x:Name="ScreenSection" Style="{StaticResource MiniSectionCard}">
                       <StackPanel>
                         <Grid>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Path Data="{StaticResource DisplayCardIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="{x:Static loc:WpfStrings.NavScreen_Content}" Style="{StaticResource SectionHeader}" Margin="0" /></StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Border Width="3.5" Height="15" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" Visibility="{DynamicResource RhineMarkerVisibility}" Margin="0,0,7,0" VerticalAlignment="Center" /><Path Data="{StaticResource DisplayCardIcon}" Fill="{DynamicResource MutedBrush}" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="{x:Static loc:WpfStrings.NavScreen_Content}" Style="{StaticResource SectionHeader}" Margin="0" /></StackPanel>
                             <CheckBox x:Name="AutoRefreshSwitch" Content="{x:Static loc:WpfStrings.AutoRefreshSwitch_Content}" Style="{StaticResource HeaderSwitch}" HorizontalAlignment="Right" Click="AutoRefresh_Click" />
                         </Grid>
                         <local:AdaptivePanel x:Name="RefreshRatePanel" Margin="{StaticResource SectionButtonRowMargin}" />
@@ -538,7 +542,7 @@
                     <Border x:Name="BatterySection" Style="{StaticResource MiniSectionCard}">
                       <StackPanel>
                         <Grid>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock x:Name="BatterySectionIcon" Text="&#xECB9;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource MutedBrush}" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_13}" Style="{StaticResource SectionHeader}" Margin="0" /></StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Border Width="3.5" Height="15" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" Visibility="{DynamicResource RhineMarkerVisibility}" Margin="0,0,7,0" VerticalAlignment="Center" /><TextBlock x:Name="BatterySectionIcon" Text="&#xECB9;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource MutedBrush}" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="{x:Static loc:WpfStrings.OriginalStyleWindow_Text_13}" Style="{StaticResource SectionHeader}" Margin="0" /></StackPanel>
                             <TextBlock x:Name="BatteryInfo" Text="{x:Static loc:WpfStrings.BatteryInfo_Text}" Style="{StaticResource StatText}" HorizontalAlignment="Right" />
                         </Grid>
                         <local:AdaptivePanel x:Name="BatteryModePanel" Margin="0,5,0,6">

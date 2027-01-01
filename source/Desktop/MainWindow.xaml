@@ -122,6 +122,7 @@
     <Grid x:Name="RootContent">
         <Image x:Name="BackgroundImage" Stretch="UniformToFill" Opacity="0.78" Visibility="Collapsed" />
         <Rectangle x:Name="BackgroundScrim" Opacity="0.35" Visibility="Collapsed" />
+        <local:RhineEngineeringGrid x:Name="RhineGrid" OpaquePaper="True" />
 
         <Grid Margin="0">
             <Grid.RowDefinitions>
@@ -159,8 +160,15 @@
 
             <!-- 顶栏 -->
             <Grid Grid.Row="1" Margin="16,10,16,0">
+                <StackPanel x:Name="RhineHeaderCodePanel" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
+                            Visibility="{DynamicResource RhineMarkerVisibility}">
+                    <Border Width="4" Height="17" CornerRadius="1.5" Background="{DynamicResource RhineMarkerBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <TextBlock x:Name="RhinePageCodeText" Text="01" FontFamily="{DynamicResource DataFontFamily}" FontSize="17" FontWeight="Bold" VerticalAlignment="Center" />
+                    <TextBlock Text=" // " FontFamily="{DynamicResource DataFontFamily}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource RhineMarkerBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="RhinePageNameText" Text="{x:Static loc:WpfStrings.NavHome_Content}" FontSize="17" FontWeight="Bold" VerticalAlignment="Center" />
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock x:Name="WideBackendStatus" Text="● 未连接" FontSize="11" Foreground="#9BA6B5"
+                    <TextBlock x:Name="WideBackendStatus" Text="● 未连接" FontSize="11" FontFamily="{DynamicResource DataFontFamily}" Foreground="#9BA6B5"
                                Margin="0,0,14,0" VerticalAlignment="Center" Cursor="Hand" ToolTip="后端连接状态" />
                     <CheckBox x:Name="WideBackgroundToggle" Content="{x:Static loc:WpfStrings.BackgroundToggle_Content}"
                               Style="{StaticResource HeaderSwitch}" Margin="0,0,14,0" VerticalAlignment="Center"

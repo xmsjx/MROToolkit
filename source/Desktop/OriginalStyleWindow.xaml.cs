@@ -9141,7 +9141,9 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
 
     private void UpdateBackgroundVisibility()
     {
-        bool show = BackgroundToggle.IsChecked == true;
+        string customPath = AppConfig.GetString("ui_bg_image") ?? "";
+        bool show = BackgroundToggle.IsChecked == true
+            && !(AppTheme.IsRhine && string.IsNullOrWhiteSpace(customPath));
         if (show)
         {
             // 迷你窗：背景开关优先于云母；先撤掉本窗口 Mica，再显示背景图。
@@ -9151,12 +9153,29 @@ internal (bool Enabled, (string Label, object? Tag)[] Options, int Selected) Wid
                 : new SolidColorBrush(((SolidColorBrush)FindResource("WindowBgBrush")).Color) { Opacity = 0.4 };
             BackgroundImage.Visibility = Visibility.Visible;
             BackgroundScrim.Visibility = Visibility.Visible;
+            if (RhineGrid != null)
+            {
+                RhineGrid.OpaquePaper = false;
+                RhineGrid.InvalidateVisual();
+            }
             return;
         }
         BackgroundImage.Visibility = Visibility.Collapsed;
         BackgroundScrim.Visibility = Visibility.Collapsed;
-        // 背景关闭：恢复云母（默认开；用户显式 solid 时 Apply 内部尊重配置）。
-        WindowBackdrop.Apply(this);
+        if (RhineGrid != null)
+        {
+            RhineGrid.OpaquePaper = true;
+            RhineGrid.InvalidateVisual();
+        }
+        // 背景关闭：非莱茵模式恢复云母；莱茵模式由工程纸底直接绘制。
+        if (AppTheme.IsRhine)
+        {
+            WindowBackdrop.Disable(this);
+        }
+        else
+        {
+            WindowBackdrop.Apply(this);
+        }
     }
 
     internal void ApplyBackdropBackgroundState()
@@ -14137,6 +14156,16 @@ return;
         RefreshSegmentHighlights();
         StatusText.Text = AppVersion.Display + " · " + (_dark ? WpfStrings.DarkTheme : WpfStrings.LightTheme);
         _wideWindow?.ApplyThemeFromOwner(_dark);
+    }
+
+    internal void ApplyUiStyleFromSettings(bool rhine)
+    {
+        AppTheme.ApplyStyle(rhine, save: true);
+        ApplyDarkTitleBar(_dark);
+        UpdateBackgroundVisibility();
+        RefreshSegmentHighlights();
+        StatusText.Text = AppVersion.Display + " · " + (rhine ? WpfStrings.L("莱茵", "Rhine") : WpfStrings.L("标准", "Standard"));
+        _wideWindow?.ApplyUiStyleFromOwner();
     }
 
     internal void SetBackgroundFromSettings(bool on)

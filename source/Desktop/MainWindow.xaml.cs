@@ -743,12 +743,25 @@ public partial class MainWindow : Window
     private Border BuildCpuGpuCard(string title, bool cpu)
     {
         string model = cpu ? ResolveCpuModel() : ResolveGpuModel();
+        Border marker = new()
+        {
+            Width = 4,
+            Height = 16,
+            CornerRadius = new CornerRadius(1.5),
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        marker.SetResourceReference(Border.BackgroundProperty, "RhineMarkerBrush");
+        marker.SetResourceReference(UIElement.VisibilityProperty, "RhineMarkerVisibility");
         TextBlock titleText = new()
         {
             Text = title,
             Style = (Style)FindResource("CardTitle"),
             VerticalAlignment = VerticalAlignment.Center
         };
+        StackPanel titleStack = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        titleStack.Children.Add(marker);
+        titleStack.Children.Add(titleText);
         TextBlock modelText = new()
         {
             Text = model,
@@ -760,12 +773,13 @@ public partial class MainWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             ToolTip = model
         };
+        modelText.SetResourceReference(TextBlock.FontFamilyProperty, "DataFontFamily");
         Grid header = new() { Margin = new Thickness(0, 0, 0, 10) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(titleText, 0);
+        Grid.SetColumn(titleStack, 0);
         Grid.SetColumn(modelText, 1);
-        header.Children.Add(titleText);
+        header.Children.Add(titleStack);
         header.Children.Add(modelText);
 
         StackPanel left = new() { Width = 140, VerticalAlignment = VerticalAlignment.Center };
@@ -1129,13 +1143,26 @@ public partial class MainWindow : Window
             SyncWideBackgroundToggle();
             string path = AppConfig.GetString("wide_bg_image") ?? "";
             bool enabled = AppConfig.Get("wide_bg_enabled", 1) != 0;
-            if (!enabled)
+            bool skipDefaultForRhine = AppTheme.IsRhine && string.IsNullOrWhiteSpace(path);
+            if (!enabled || skipDefaultForRhine)
             {
                 BackgroundImage.Visibility = Visibility.Collapsed;
                 BackgroundScrim.Visibility = Visibility.Collapsed;
+                if (RhineGrid != null)
+                {
+                    RhineGrid.OpaquePaper = true;
+                    RhineGrid.InvalidateVisual();
+                }
                 ApplyWideBackgroundColors();
-                // 背景关闭：恢复云母（默认开；用户显式选 solid 时 Apply 内部会尊重配置）。
-                WindowBackdrop.Apply(this);
+                // 背景关闭：非莱茵模式恢复云母；莱茵模式由工程纸底直接绘制。
+                if (AppTheme.IsRhine)
+                {
+                    WindowBackdrop.Disable(this);
+                }
+                else
+                {
+                    WindowBackdrop.Apply(this);
+                }
                 return;
             }
             // 背景图优先：先撤掉本窗口的云母，再显示背景图和遮罩。
@@ -1144,6 +1171,11 @@ public partial class MainWindow : Window
             BackgroundImage.Opacity = Math.Clamp(AppConfig.Get("wide_bg_opacity", 100), 0, 100) / 100.0;
             OriginalStyleWindow.ApplyBackgroundBlur(BackgroundImage, "wide_bg_blur");
             BackgroundImage.Visibility = Visibility.Visible;
+            if (RhineGrid != null)
+            {
+                RhineGrid.OpaquePaper = false;
+                RhineGrid.InvalidateVisual();
+            }
             ApplyWideBackgroundColors();
             ApplyWideBackgroundScrim();
             BackgroundScrim.Visibility = Visibility.Visible;
@@ -1409,7 +1441,42 @@ public partial class MainWindow : Window
 
         ApplyDarkTitleBar(_dark);
         ThemeButton.Content = _dark ? WpfStrings.ToggleLightTheme : WpfStrings.ToggleDarkTheme;
-        ApplyWideBackgroundColors();
+        ReloadWideBackground();
+    }
+
+    internal void ApplyUiStyleFromOwner()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(ApplyUiStyleFromOwner));
+            return;
+        }
+        ApplyDarkTitleBar(_dark);
+        ReloadWideBackground();
+        RhineGrid?.InvalidateVisual();
+        UpdateRhineHeaderCode(_activePage);
+    }
+
+    private void UpdateRhineHeaderCode(string page)
+    {
+        if (RhinePageCodeText == null || RhinePageNameText == null)
+        {
+            return;
+        }
+        (string code, string name) = page switch
+        {
+            "home" => ("01", WpfStrings.NavHome_Content),
+            "screen" => ("02", WpfStrings.NavScreen_Content),
+            "lighting" => ("03", WpfStrings.TitleText_Text_2),
+            "custom" => ("04", WpfStrings.WideCustomPerformance),
+            "fan" => ("05", WpfStrings.WideFanCurve),
+            "tuning" => ("06", WpfStrings.TitleText_Text),
+            "switches" => ("07", WpfStrings.NavSwitches_Content),
+            "settings" => ("08", WpfStrings.InlineOverlayTitle_Text),
+            _ => ("00", WpfStrings.MainWindow_Text_6)
+        };
+        RhinePageCodeText.Text = code;
+        RhinePageNameText.Text = name;
     }
 
     private void Nav_Click(object sender, RoutedEventArgs e)
@@ -1499,6 +1566,7 @@ public partial class MainWindow : Window
             NavigationSelection.SetIsSelected(nav, active);
         }
         UpdateNavSelectionIndicator(IsLoaded && _navSelectionIndicatorInitialized);
+        UpdateRhineHeaderCode(page);
         StatusText.Text = page switch
         {
             "home" => WpfStrings.NavHome_Content,

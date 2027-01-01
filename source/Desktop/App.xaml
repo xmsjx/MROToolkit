@@ -14,9 +14,24 @@
             <BitmapImage x:Key="AppIcon" UriSource="Assets/Icons/app-dark.png" />
             <BitmapImage x:Key="AppIconAccent" UriSource="Assets/Icons/app-dark.png" />
 
-            <!-- P0 主题令牌：先在 App 级定义，运行时由 MainWindow 动态替换。 -->
+            <!-- P0 主题令牌：先在 App 级定义，运行时由 MainWindow / AppTheme 动态替换。 -->
             <FontFamily x:Key="AppFontFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
             <FontFamily x:Key="AppFontBoldFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
+            <FontFamily x:Key="DataFontFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
+            <CornerRadius x:Key="CardCornerRadius">16</CornerRadius>
+            <Thickness x:Key="CardBorderThickness">1</Thickness>
+            <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="SwitchTrackRadius">10</sys:Double>
+            <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="SwitchKnobRadius">10</sys:Double>
+            <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="SmallSwitchTrackRadius">7</sys:Double>
+            <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="SmallSwitchKnobRadius">7</sys:Double>
+            <CornerRadius x:Key="SliderThumbCornerRadius">9</CornerRadius>
+            <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="SliderThumbInnerRadius">5</sys:Double>
+            <Visibility x:Key="RhineMarkerVisibility">Collapsed</Visibility>
+            <SolidColorBrush x:Key="RhineMarkerBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="RhinePaperBrush" Color="#0B0D10" />
+            <SolidColorBrush x:Key="RhineGridLineBrush" Color="#171B22" />
+            <SolidColorBrush x:Key="RhineRimBrush" Color="#374351" />
+            <SolidColorBrush x:Key="RhineCrosshairBrush" Color="#6B8A92A0" />
             <Color x:Key="AccentColor">#3B82F6</Color>
             <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
             <SolidColorBrush x:Key="WindowBgBrush" Color="#12151B" />
@@ -551,8 +566,8 @@
                 <Setter Property="SnapsToDevicePixels" Value="True" />
                 <Setter Property="UseLayoutRounding" Value="True" />
                 <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeBrush}" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="16" />
+                <Setter Property="BorderThickness" Value="{DynamicResource CardBorderThickness}" />
+                <Setter Property="CornerRadius" Value="{DynamicResource CardCornerRadius}" />
                 <Setter Property="Padding" Value="18" />
                 <Setter Property="Margin" Value="0,0,0,14" />
             </Style>
@@ -882,21 +897,22 @@
                     </Grid.ColumnDefinitions>
                     <Grid x:Name="PART_Track" Grid.Column="0" Width="35" Height="20"
                                   VerticalAlignment="Center" Margin="0,0,0,0">
-                                <Rectangle RadiusX="10" RadiusY="10"
+                                <Rectangle RadiusX="{DynamicResource SwitchTrackRadius}" RadiusY="{DynamicResource SwitchTrackRadius}"
                                            Fill="{DynamicResource ToggleSwitchFillOff}" />
-                                <Rectangle x:Name="PART_OnTrack" RadiusX="10" RadiusY="10"
+                                <Rectangle x:Name="PART_OnTrack" RadiusX="{DynamicResource SwitchTrackRadius}" RadiusY="{DynamicResource SwitchTrackRadius}"
                                            Fill="{DynamicResource AccentBrush}" Opacity="0" />
-                                <Ellipse x:Name="PART_Knob" Width="20" Height="20"
-                                         Fill="{DynamicResource ToggleSwitchKnobFillOn}"
-                                         HorizontalAlignment="Left" VerticalAlignment="Center"
-                                         RenderTransformOrigin="0.5,0.5">
-                                    <Ellipse.RenderTransform>
+                                <Rectangle x:Name="PART_Knob" Width="20" Height="20"
+                                           RadiusX="{DynamicResource SwitchKnobRadius}" RadiusY="{DynamicResource SwitchKnobRadius}"
+                                           Fill="{DynamicResource ToggleSwitchKnobFillOn}"
+                                           HorizontalAlignment="Left" VerticalAlignment="Center"
+                                           RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
                                         <TransformGroup>
                                             <ScaleTransform ScaleX="0.714285714" ScaleY="0.714285714" />
                                             <TranslateTransform />
                                         </TransformGroup>
-                                    </Ellipse.RenderTransform>
-                                </Ellipse>
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
                             </Grid>
                     <ContentPresenter x:Name="ContentPresenter" Grid.Column="1" Margin="8,0,0,0"
                                       VerticalAlignment="Center" HorizontalAlignment="Left"
@@ -924,21 +940,22 @@
                     </Grid.ColumnDefinitions>
                     <Grid x:Name="PART_Track" Grid.Column="0" Width="24.5" Height="14"
                                   VerticalAlignment="Center" Margin="0,0,0,0">
-                                <Rectangle RadiusX="7.0" RadiusY="7.0"
+                                <Rectangle RadiusX="{DynamicResource SmallSwitchTrackRadius}" RadiusY="{DynamicResource SmallSwitchTrackRadius}"
                                            Fill="{DynamicResource ToggleSwitchFillOff}" />
-                                <Rectangle x:Name="PART_OnTrack" RadiusX="7.0" RadiusY="7.0"
+                                <Rectangle x:Name="PART_OnTrack" RadiusX="{DynamicResource SmallSwitchTrackRadius}" RadiusY="{DynamicResource SmallSwitchTrackRadius}"
                                            Fill="{DynamicResource AccentBrush}" Opacity="0" />
-                                <Ellipse x:Name="PART_Knob" Width="14" Height="14"
-                                         Fill="{DynamicResource ToggleSwitchKnobFillOn}"
-                                         HorizontalAlignment="Left" VerticalAlignment="Center"
-                                         RenderTransformOrigin="0.5,0.5">
-                                    <Ellipse.RenderTransform>
+                                <Rectangle x:Name="PART_Knob" Width="14" Height="14"
+                                           RadiusX="{DynamicResource SmallSwitchKnobRadius}" RadiusY="{DynamicResource SmallSwitchKnobRadius}"
+                                           Fill="{DynamicResource ToggleSwitchKnobFillOn}"
+                                           HorizontalAlignment="Left" VerticalAlignment="Center"
+                                           RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
                                         <TransformGroup>
                                             <ScaleTransform ScaleX="0.714285714" ScaleY="0.714285714" />
                                             <TranslateTransform />
                                         </TransformGroup>
-                                    </Ellipse.RenderTransform>
-                                </Ellipse>
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
                             </Grid>
                     <ContentPresenter x:Name="ContentPresenter" Grid.Column="1" Margin="6,0,0,0"
                                       VerticalAlignment="Center" HorizontalAlignment="Left"
@@ -1258,18 +1275,20 @@
                             <Grid Background="Transparent">
                                 <Border x:Name="OuterThumb"
                                         Margin="-1"
-                                        CornerRadius="9"
+                                        CornerRadius="{DynamicResource SliderThumbCornerRadius}"
                                         Background="{DynamicResource SliderThumbOuterBrush}"
                                         BorderBrush="{DynamicResource SliderThumbBorderBrush}"
                                         BorderThickness="1" />
-                                <Ellipse x:Name="PART_ThumbInner"
-                                         Width="10" Height="10"
-                                         Fill="{TemplateBinding Background}"
-                                         RenderTransformOrigin="0.5,0.5">
-                                    <Ellipse.RenderTransform>
+                                <Rectangle x:Name="PART_ThumbInner"
+                                           Width="10" Height="10"
+                                           RadiusX="{DynamicResource SliderThumbInnerRadius}"
+                                           RadiusY="{DynamicResource SliderThumbInnerRadius}"
+                                           Fill="{TemplateBinding Background}"
+                                           RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
                                         <ScaleTransform ScaleX="0.86" ScaleY="0.86" />
-                                    </Ellipse.RenderTransform>
-                                </Ellipse>
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
                             </Grid>
                         </ControlTemplate>
                     </Setter.Value>

@@ -14,6 +14,34 @@ internal sealed class RoundedBar : FrameworkElement
     private double _target;
     private DispatcherTimer? _animTimer;
 
+    public RoundedBar()
+    {
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        AppTheme.ThemeChanged -= OnThemeChanged;
+        AppTheme.ThemeChanged += OnThemeChanged;
+        InvalidateVisual();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        AppTheme.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(InvalidateVisual));
+            return;
+        }
+        InvalidateVisual();
+    }
+
     internal double Maximum
     {
         get => _maximum;
@@ -97,14 +125,50 @@ internal sealed class RoundedBar : FrameworkElement
     {
         double width = Math.Max(0, ActualWidth);
         double height = Math.Max(1, ActualHeight);
-        double radius = height / 2;
         Brush track = (Brush?)Application.Current.Resources["TrackBrush"] ?? Brushes.DimGray;
         Brush accent = (Brush?)Application.Current.Resources["AccentBrush"] ?? Brushes.DeepSkyBlue;
-        drawingContext.DrawRoundedRectangle(track, null, new Rect(0, 0, width, height), radius, radius);
         double ratio = double.IsNaN(_display) ? Math.Clamp(_value / _maximum, 0, 1) : Math.Clamp(_display, 0, 1);
+
+        if (AppTheme.IsRhine)
+        {
+            RenderRhineRasterBar(drawingContext, width, height, ratio, track, accent);
+            return;
+        }
+
+        double radius = height / 2;
+        drawingContext.DrawRoundedRectangle(track, null, new Rect(0, 0, width, height), radius, radius);
         if (ratio > 0)
         {
             drawingContext.DrawRoundedRectangle(accent, null, new Rect(0, 0, width * ratio, height), radius, radius);
+        }
+    }
+
+    private static void RenderRhineRasterBar(
+        DrawingContext dc, double width, double height, double ratio, Brush track, Brush accent)
+    {
+        if (width < 4)
+        {
+            return;
+        }
+        const double pitch = 7.0;
+        const double gap = 2.0;
+        int segments = Math.Max(4, (int)Math.Floor((width + gap) / pitch));
+        double segWidth = Math.Max(2.0, (width - (segments - 1) * gap) / segments);
+        double barHeight = Math.Max(3.0, height - 2.0);
+        int filledCount = (int)Math.Round(segments * ratio);
+
+        for (int i = 0; i < segments; i++)
+        {
+            double x = i * (segWidth + gap);
+            Brush fill = i < filledCount ? accent : track;
+            dc.DrawRoundedRectangle(fill, null, new Rect(x, 0.5, segWidth, barHeight), 1.0, 1.0);
+        }
+
+        if (Application.Current.Resources["RhineRimBrush"] is Brush rim)
+        {
+            double y = Math.Round(height - 0.5) + 0.5;
+            Pen basePen = new(rim, 0.65);
+            dc.DrawLine(basePen, new Point(0, y), new Point(width, y));
         }
     }
 }

@@ -79,6 +79,10 @@ public partial class SettingsWindow : Window
                 }
             };
         }
+        if (_embedded && RhineGrid != null)
+        {
+            RhineGrid.Visibility = Visibility.Collapsed;
+        }
         RepositoryLinkText.Text = MROToolkit.Update.UpdateChecker.RepositoryUrl;
         try
         {
@@ -812,6 +816,11 @@ public partial class SettingsWindow : Window
         _syncing = true;
         DarkButton.IsChecked = _owner.IsDark;
         LightButton.IsChecked = !_owner.IsDark;
+        UiStyleLabel.Text = WpfStrings.L("界面风格", "UI style");
+        StyleStandardButton.Content = WpfStrings.L("标准", "Standard");
+        StyleRhineButton.Content = WpfStrings.L("莱茵", "Rhine");
+        StyleRhineButton.IsChecked = AppTheme.IsRhine;
+        StyleStandardButton.IsChecked = !AppTheme.IsRhine;
         FollowSystemCheck.IsChecked = AppConfig.Is("ui_theme_follow_system");
         StartupCheck.IsChecked = Startup.IsScheduled();
         EfficiencyCard.Visibility = BackgroundEfficiency.Available ? Visibility.Visible : Visibility.Collapsed;
@@ -1313,6 +1322,24 @@ public partial class SettingsWindow : Window
         ApplyDarkTitleBar();
     }
 
+    private void StyleStandard_Click(object sender, RoutedEventArgs e)
+    {
+        StyleStandardButton.IsChecked = true;
+        StyleRhineButton.IsChecked = false;
+        _owner.ApplyUiStyleFromSettings(false);
+        ApplyDarkTitleBar();
+        Status(WpfStrings.L("界面风格：标准", "UI style: Standard"));
+    }
+
+    private void StyleRhine_Click(object sender, RoutedEventArgs e)
+    {
+        StyleRhineButton.IsChecked = true;
+        StyleStandardButton.IsChecked = false;
+        _owner.ApplyUiStyleFromSettings(true);
+        ApplyDarkTitleBar();
+        Status(WpfStrings.L("界面风格：莱茵", "UI style: Rhine"));
+    }
+
     private void FollowSystem_Click(object sender, RoutedEventArgs e)
     {
         bool on = FollowSystemCheck.IsChecked == true;
@@ -1355,7 +1382,7 @@ public partial class SettingsWindow : Window
     private void DefaultAccent_Click(object sender, RoutedEventArgs e)
     {
         AppConfig.Set("ui_accent_color", "");
-        ApplyAccent(Color.FromRgb(59, 130, 246), save: false);
+        ApplyAccent(AppTheme.DefaultAccentColor, save: false);
         Status(WpfStrings.AccentReset);
     }
 
