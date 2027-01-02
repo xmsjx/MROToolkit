@@ -48,7 +48,11 @@ public partial class SettingsWindow
                 foreach (int item in OverlayLayout.Items(group))
                 {
                     string label = OverlayWindow.MetricLabel(item);
-                    if (group is "cpu" or "gpu") label = label[4..];
+                    if (group is "cpu" or "gpu")
+                    {
+                        int split = label.IndexOf(' ');
+                        label = split >= 0 ? label[(split + 1)..] : label;
+                    }
                     var check = new CheckBox
                     {
                         Content = label, IsChecked = (mask & item) != 0,

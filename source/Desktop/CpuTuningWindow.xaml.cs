@@ -1992,8 +1992,8 @@ public partial class CpuTuningWindow : Window
     private void InitializeGpuTuningControls()
     {
         GpuOcTitle.Text = WpfStrings.L("显卡核心与显存超频", "GPU core and memory overclocking");
-        GpuOcHint.Text = WpfStrings.L("应用核心偏移后刷新曲线；逐点曲线生效时核心栏显示 Curve。",
-            "Applying a core offset refreshes the curve. The core field shows Curve while a per-point curve is active.");
+        GpuOcHint.Text = WpfStrings.L("自定义电压曲线与核心偏移互斥：曲线生效时核心偏移锁定为 0（灰显不可编辑）；退出曲线或复位后才能调核心偏移。",
+            "The custom voltage curve and core offset are mutually exclusive: the core offset is locked to 0 (disabled) while a curve is active. Reset or leave the curve to adjust the core offset.");
         GpuCoreOffsetLabel.Text = WpfStrings.L("显卡核心偏移 (MHz)", "GPU core offset (MHz)");
         GpuMemoryOffsetLabel.Text = WpfStrings.L("显存偏移 (MHz)", "Memory offset (MHz)");
         GpuTuningApplyButton.Content = WpfStrings.L("应用", "Apply");
@@ -2063,7 +2063,8 @@ public partial class CpuTuningWindow : Window
         try
         {
             bool curve = !_gpuCoreOffsetEdited && (_gpuSlotPreview is { } preview ? !preview.IsOffset : WpfBackend.GpuVfCurveActive);
-            if (GpuCoreOffsetText != null) GpuCoreOffsetText.Text = curve ? "Curve" : ((int)Math.Round(GpuCoreOffsetSlider.Value)).ToString(CultureInfo.InvariantCulture);
+            // 曲线生效时核心偏移由曲线接管（锁定为 0），不再显示 "Curve" 这种非数值文本。
+            if (GpuCoreOffsetText != null) GpuCoreOffsetText.Text = curve ? "0" : ((int)Math.Round(GpuCoreOffsetSlider.Value)).ToString(CultureInfo.InvariantCulture);
             if (GpuMemoryOffsetText != null) GpuMemoryOffsetText.Text = ((int)Math.Round(GpuMemoryOffsetSlider.Value)).ToString(CultureInfo.InvariantCulture);
         }
         finally
@@ -2127,13 +2128,15 @@ public partial class CpuTuningWindow : Window
         if (!_gpuCurveAvailable) return;
         bool curveActive = _gpuSlotPreview is { } preview ? !preview.IsOffset : WpfBackend.GpuVfCurveActive;
         bool busy = _gpuTuningBusy || _gpuVfApplying;
-        GpuCoreOffsetSlider.IsEnabled = GpuCoreOffsetText.IsEnabled = !busy;
+        // 核心偏移与自定义电压曲线互斥：曲线生效时核心偏移整行锁定（不可编辑，数值显示 0）。
+        GpuCoreOffsetSlider.IsEnabled = GpuCoreOffsetText.IsEnabled = !busy && !curveActive;
         GpuMemoryOffsetSlider.IsEnabled = GpuMemoryOffsetText.IsEnabled = !busy;
-        GpuCoreOffsetLabel.Opacity = 1.0;
-        GpuCoreOffsetSlider.Opacity = 1.0;
-        GpuCoreOffsetText.Opacity = 1.0;
+        double coreOpacity = curveActive ? 0.45 : 1.0;
+        GpuCoreOffsetLabel.Opacity = coreOpacity;
+        GpuCoreOffsetSlider.Opacity = coreOpacity;
+        GpuCoreOffsetText.Opacity = coreOpacity;
         string? coreTip = curveActive
-            ? WpfStrings.L("修改并应用核心偏移将切换为统一偏移。", "Applying a new core offset switches to a uniform offset.")
+            ? WpfStrings.L("自定义电压曲线生效中：核心偏移已锁定为 0（与曲线互斥）。", "The custom voltage curve is active: the core offset is locked to 0.")
             : null;
         GpuCoreOffsetLabel.ToolTip = coreTip;
         GpuCoreOffsetSlider.ToolTip = coreTip;

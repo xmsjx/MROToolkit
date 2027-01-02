@@ -39,19 +39,23 @@ public static class NvmlHelper
                 return default;
 
             DgpuPresence presence = GpuRouteProbe.ReadNvidiaPowerState(out bool awake);
-            if (!awake)
+            if (!awake && presence is DgpuPresence.Absent or DgpuPresence.Disabled)
             {
                 if (!_disabled)
                 {
-                    _notApplicable = presence is DgpuPresence.Absent or DgpuPresence.Disabled;
-                    _disabledReason = _notApplicable ? "NVIDIA 独显当前不在线" : "NVIDIA 独显未处于 D0";
+                    _notApplicable = true;
+                    _disabledReason = "NVIDIA 独显当前不在线";
                 }
                 ClearSnapshotLocked();
                 return new TelemetrySnapshot { Presence = presence };
             }
 
+            // CM DevicePowerData 在独显直连机型上可能误报 D3（实测 0x4），但独显实际 P0 且 nvidia-smi 正常应答。
+            // 仅对明确不在线（Absent/Disabled）直接放弃；其余交给 3s TTL + 失败冷却的隔离 worker nvidia-smi 实测，
+            // 有有效快照即视为 Awake，避免独显温度/核心频率/功耗/显存/显存频率整组被清空。
             RefreshLocked(presenceConfirmed: true);
-            return new TelemetrySnapshot(true, _snapshotTempCelsius, _snapshotPower,
+            bool snapshotFresh = _snapshotTicks >= 0 && Environment.TickCount64 - _snapshotTicks < SnapshotTtlMs * 2;
+            return new TelemetrySnapshot(awake || snapshotFresh, _snapshotTempCelsius, _snapshotPower,
                 _snapshotUsedMb, _snapshotTotalMb, _snapshotCoreClockMhz, _snapshotMemoryClockMhz,
                 _snapshotGpuUtilization, _snapshotPowerMaxW) { Presence = presence };
         }

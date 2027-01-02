@@ -33,6 +33,12 @@ internal sealed class SensorService : ISensorService
         _backend = backend;
     }
 
+    private static int LocalOrBackendCpuFreq(int localFreq, int backendFreq)
+    {
+        int localValid = CpuFrequencySampler.ValidatedMhz(localFreq);
+        return localValid > 0 ? localValid : CpuFrequencySampler.ValidatedMhz(backendFreq);
+    }
+
     private static int Prefer(int backend, int local)
     {
         // 30/50 GCU 某些遥测字段为 0/未就绪；旧版直接读 LHM/NVML 本地值，
@@ -66,6 +72,9 @@ internal sealed class SensorService : ISensorService
                 }
 
                 SensorSnapshot snapshot = BuildSnapshot(local, backend);
+                // 瞬时丢样时沿用上一份有效 CPU 频率，避免控制台与悬浮窗在数值和 -- 之间闪烁。
+                if (snapshot.CpuFrequencyMhz <= 0 && previous is { CpuFrequencyMhz: > 0 })
+                    snapshot = snapshot with { CpuFrequencyMhz = previous.CpuFrequencyMhz };
                 bool backendChanged = previous == null || backend.Usable != _lastBackend.Usable;
                 _lastLocal = local;
                 _lastBackend = backend;
@@ -137,7 +146,7 @@ internal sealed class SensorService : ISensorService
             GpuUsagePercent: local.PreferIntegratedGpu ? local.GpuUsage ?? -1 : Prefer(backend.GpuUsage, local.GpuUsage ?? 0),
             CpuFanDutyPercent: cpuDuty,
             GpuFanDutyPercent: gpuDuty,
-            CpuFrequencyMhz: Prefer(CpuFrequencySampler.ValidatedMhz(local.CpuFrequency), CpuFrequencySampler.ValidatedMhz(backend.CpuFrequency)),
+            CpuFrequencyMhz: LocalOrBackendCpuFreq(local.CpuFrequency, backend.CpuFrequency),
             GpuCoreFrequencyMhz: local.PreferIntegratedGpu ? local.GpuCoreFreq : Prefer(local.GpuCoreFreq, backend.GpuCoreFrequency),
             FanRpmMaxForPercent: backend.Connected ? backend.RpmFull : 6000,
             CpuPowerWatts: local.CpuPower,

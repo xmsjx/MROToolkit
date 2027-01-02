@@ -81,6 +81,9 @@ public static class FrameRateMonitor
         int attempt = 0;
         while (!cancellation.IsCancellationRequested)
         {
+            // MRT 非正常退出（崩溃 / 断电 / 被结束进程）时 PresentMon 来不及注销 ETW 会话，
+            // 残留会话会持续占缓冲并让新实例采集不到数据。每次启动前清掉其它 MRT 进程遗留的会话。
+            PruneOrphanSessions(Environment.ProcessId);
             string session = "MROToolkit-FPS-" + Environment.ProcessId + "-" + Guid.NewGuid().ToString("N");
             var statistics = new FrameRateStatistics();
             using var process = new Process { StartInfo = StartInfo(executable) };
@@ -167,6 +170,47 @@ public static class FrameRateMonitor
             }
             await Task.Delay(Math.Min(30000, 3000 * ++attempt), cancellation).ConfigureAwait(false);
         }
+    }
+
+    private const string SessionPrefix = "MROToolkit-FPS-";
+
+    /// <summary>停止其它（已退出）MRT 进程遗留的帧率采集 ETW 会话，避免与新实例冲突。</summary>
+    private static void PruneOrphanSessions(int currentPid)
+    {
+        try
+        {
+            string output = RunTool("logman", "query -ets", 4000);
+            foreach (string raw in output.Split('\n'))
+            {
+                string line = raw.Trim();
+                int start = line.IndexOf(SessionPrefix, StringComparison.Ordinal);
+                if (start < 0) continue;
+                string session = line[start..].Split(' ', '\t')[0].Trim();
+                if (session.Length <= SessionPrefix.Length || !session.StartsWith(SessionPrefix, StringComparison.Ordinal)) continue;
+                if (session.StartsWith(SessionPrefix + currentPid + "-", StringComparison.Ordinal)) continue;
+                RunTool("logman", "stop \"" + session + "\" -ets", 3000);
+                Logger.WriteInfo("[fps] 已清理残留会话 · " + session);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteError("[fps] 清理残留会话失败：" + ex.Message);
+        }
+    }
+
+    private static string RunTool(string file, string arguments, int timeoutMs)
+    {
+        using var tool = new Process
+        {
+            StartInfo = new ProcessStartInfo(file, arguments)
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            }
+        };
+        tool.Start();
+        string text = tool.StandardOutput.ReadToEnd() + tool.StandardError.ReadToEnd();
+        if (!tool.WaitForExit(timeoutMs)) { try { tool.Kill(); } catch { } }
+        return text;
     }
 
     private static ProcessStartInfo StartInfo(string executable) => new(executable)

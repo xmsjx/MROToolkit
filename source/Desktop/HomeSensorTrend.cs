@@ -262,6 +262,12 @@ internal sealed class HomeSensorTrendCard : Border
         return content;
     }
 
+    internal void SetTitle(string title)
+    {
+        if (Child is System.Windows.Controls.StackPanel sp && sp.Children.Count > 0 && sp.Children[0] is TextBlock tb && tb.Text != title)
+            tb.Text = title;
+    }
+
     internal void Update(double? value, string unit, string detail, double? maximum = null)
     {
         _value.Text = value.HasValue ? Math.Round(value.Value).ToString(CultureInfo.CurrentCulture) + unit : "—";

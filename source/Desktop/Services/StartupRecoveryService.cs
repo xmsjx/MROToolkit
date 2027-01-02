@@ -60,13 +60,10 @@ internal static class StartupRecoveryService
 		try
 		{
 			CpuCoShutdownVerdict verdict = CpuCoAutoApplyGuard.EvaluateForThisBoot();
+			// 自定义曲线锁死：即使上次是非正常关机（过热断电 / 崩溃），本次启动也必须重新下发，
+			// 不允许驱动回退到原厂曲线。仅记录判据用于日志。
 			if (verdict == CpuCoShutdownVerdict.Abnormal)
-			{
-				Logger.WriteLine("[gpu-vf] startup auto-apply skipped: previous shutdown was not clean");
-				try { ToastService.Show(WpfStrings.L("显卡曲线：上次异常退出，本次未自动下发。请确认曲线稳定后手动读取并应用。", "GPU curve: The previous MRT session ended unexpectedly, so automatic apply was skipped. Check stability before applying the curve manually."), failure: true); }
-				catch { }
-				return;
-			}
+				Logger.WriteLine("[gpu-vf] previous shutdown was not clean, but the locked custom curve is applied anyway");
 			string detail;
 			if (MROToolkit.Gpu.GpuTuningConfig.HasOffsetStartupContent)
 			{

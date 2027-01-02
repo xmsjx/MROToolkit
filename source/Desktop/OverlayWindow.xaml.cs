@@ -233,7 +233,7 @@ public partial class OverlayWindow : Window
         }
     }
 
-    private static string FormatTemp(int temp) => temp > 0 ? temp + "°" : "—";
+    private static string FormatTemp(int temp) => temp > 0 ? temp + "℃" : "—";
 
     private static string FormatFreq(int mhz) => mhz > 0 ? (mhz / 1000.0).ToString("0.0") + "G" : "—";
 

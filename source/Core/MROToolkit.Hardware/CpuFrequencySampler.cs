@@ -425,11 +425,14 @@ internal sealed class CpuFrequencySampler : IDisposable
 
 	internal static int ValidatedMhz(int value)
 	{
-		if (value <= 0 || MaximumValidatedMhz <= 0)
+		if (value <= 0)
 		{
-			return value;
+			return 0;
 		}
-		return value > MaximumValidatedMhz * 1.1 ? 0 : value;
+		// 13900HX 等处理器短时单核睿频可略超 CPUID 标称最大值；上限至少放到 6.5GHz，
+		// 避免真实睿频读数被判越界清零后在控制台/悬浮窗闪「—」。
+		int maxAllowed = MaximumValidatedMhz > 0 ? Math.Max((int)Math.Round(MaximumValidatedMhz * 1.25), 6500) : 6500;
+		return value < 100 || value > maxAllowed ? 0 : value;
 	}
 
 	private static int ReadValidatedMaximumMhz()

@@ -26,9 +26,9 @@ public partial class OverlayWindow
         ItemCpuRpm => WpfStrings.L("CPU 转速", "CPU fan"), ItemCpuDuty => WpfStrings.L("CPU 占空", "CPU duty"),
         ItemCpuPower => WpfStrings.L("CPU 功耗", "CPU power"), ItemCpuUsage => WpfStrings.L("CPU 占用", "CPU load"),
         ItemCpuMemory => WpfStrings.L("内存", "RAM"),
-        ItemGpuTemp => WpfStrings.L("GPU 温度", "GPU temp"), ItemGpuFreq => WpfStrings.L("GPU 频率", "GPU clock"),
-        ItemGpuRpm => WpfStrings.L("GPU 转速", "GPU fan"), ItemGpuDuty => WpfStrings.L("GPU 占空", "GPU duty"),
-        ItemGpuPower => WpfStrings.L("GPU 功耗", "GPU power"), ItemGpuUsage => WpfStrings.L("GPU 占用", "GPU load"),
+        ItemGpuTemp => HardwareControlLabel("温度", "temp"), ItemGpuFreq => HardwareControlLabel("频率", "clock"),
+        ItemGpuRpm => HardwareControlLabel("转速", "fan"), ItemGpuDuty => HardwareControlLabel("占空", "duty"),
+        ItemGpuPower => HardwareControlLabel("功耗", "power"), ItemGpuUsage => HardwareControlLabel("占用", "load"),
         ItemGpuMemory => WpfStrings.L("显存", "VRAM"), ItemBattery => WpfStrings.L("电池", "Battery"),
         ItemClock => WpfStrings.L("时间", "Time"),
         ItemDownload => WpfStrings.L("下载", "Download"), ItemUpload => WpfStrings.L("上传", "Upload"), _ => ""
@@ -36,7 +36,7 @@ public partial class OverlayWindow
 
     internal static string GroupLabel(string group) => group switch
     {
-        "fps" => "FPS", "cpu" => "CPU", "gpu" => "GPU",
+        "fps" => "FPS", "cpu" => "CPU", "gpu" => (MROToolkit.HardwareControl.SmartUsingIntegratedGpu ? WpfStrings.L("核显", "iGPU") : WpfStrings.L("独显", "dGPU")),
         "ram" => "RAM", "vram" => "VRAM",
         "network" => WpfStrings.L("网络", "Network"),
         "battery" => WpfStrings.L("电池", "Battery"),
@@ -121,7 +121,7 @@ public partial class OverlayWindow
         });
         if (AppConfig.IsNotFalse("overlay_show_labels")) panel.Children.Add(new TextBlock
         {
-            Text = GroupLabel(group), FontSize = fontSize, Foreground = brush,
+            Tag = "overlay-group:" + group, Text = GroupLabel(group), FontSize = fontSize, Foreground = brush,
             Margin = new Thickness(0, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center
         });
@@ -149,6 +149,7 @@ public partial class OverlayWindow
         var frames = FrameRateMonitor.Snapshot;
         NetworkSpeedSnapshot? network = IsVisible && (_items & ItemsNetwork) != 0 ? _network.Read() : null;
         if (network == null) _network.Reset();
+        RefreshGroupLabelTexts(MetricGrid);
         foreach (var pair in _metricValues)
         {
             pair.Value.Text = pair.Key switch
@@ -173,6 +174,8 @@ public partial class OverlayWindow
             if ((pair.Key & ItemsFrames) != 0) pair.Value.ToolTip = MetricLabel(pair.Key) + " · " + frames.Target + " · "
                 + (pair.Key == ItemDisplayFps && (frames.Fps.HasValue || frames.DisplayFps.HasValue) ? frames.DisplayStatus : frames.Status);
             if ((pair.Key & ItemsNetwork) != 0) pair.Value.ToolTip = MetricLabel(pair.Key) + " · " + network?.Adapter;
+            if (pair.Key is ItemGpuTemp or ItemGpuFreq or ItemGpuRpm or ItemGpuDuty or ItemGpuPower or ItemGpuUsage or ItemGpuMemory)
+                pair.Value.ToolTip = MetricLabel(pair.Key);
             if (pair.Key == ItemBattery)
             {
                 string detail = FormatPowerSource(snapshot.AcOnline, snapshot.Power) + " · "
@@ -188,6 +191,25 @@ public partial class OverlayWindow
         if (_framesEnabled == enabled) return;
         _framesEnabled = enabled;
         FrameRateMonitor.SetEnabled(enabled);
+    }
+
+    private static string HardwareControlLabel(string zhSuffix, string enSuffix) =>
+        MROToolkit.HardwareControl.SmartUsingIntegratedGpu ? WpfStrings.L("核显 " + zhSuffix, "iGPU " + enSuffix) : WpfStrings.L("独显 " + zhSuffix, "dGPU " + enSuffix);
+
+    private static void RefreshGroupLabelTexts(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is TextBlock tb && tb.Tag is string tag && tag.StartsWith("overlay-group:", StringComparison.Ordinal))
+            {
+                string group = tag.Substring("overlay-group:".Length);
+                string text = GroupLabel(group);
+                if (tb.Text != text) tb.Text = text;
+            }
+            RefreshGroupLabelTexts(child);
+        }
     }
 
     private static string FormatNetworkSpeed(double? bytes) => bytes switch

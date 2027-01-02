@@ -110,8 +110,9 @@ internal static class IntelLevelZeroTelemetry
                     int result = _powerGetEnergy(_power, counter);
                     if (result == 0)
                     {
-                        ulong energy = (ulong)Marshal.ReadInt64(counter, 16);
-                        ulong timestamp = (ulong)Marshal.ReadInt64(counter, 24);
+                        // zes_power_energy_counter_t 为 { uint64_t energy; uint64_t timestamp; }，偏移 0 与 8（原误读 16/24 导致恒为空）。
+                        ulong energy = (ulong)Marshal.ReadInt64(counter, 0);
+                        ulong timestamp = (ulong)Marshal.ReadInt64(counter, 8);
                         long now = Environment.TickCount64;
                         if (_lastEnergyTimestamp != 0 && timestamp > _lastEnergyTimestamp && energy >= _lastEnergy)
                         {
@@ -233,7 +234,7 @@ internal static class IntelLevelZeroTelemetry
                     + " power=" + (_power != IntPtr.Zero)
                     + " temp=" + (_temperature != IntPtr.Zero);
                 detail = _detail;
-                Logger.WriteError("[intel-l0] " + _detail);
+                Logger.WriteLine("[intel-l0] " + _detail);
                 return _available;
             }
             catch (Exception ex)

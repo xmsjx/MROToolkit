@@ -110,6 +110,11 @@ public static class HardwareControl
 	private static int _gpuTempFacadeWritten;
 	private static bool _preferIntegratedGpu;
 	private static IntegratedGpuUsageSampler? _integratedGpuUsageSampler;
+	private static NvmlHelper.TelemetrySnapshot _lastNvidiaTelemetry;
+	/// <summary>智能双源仲裁是否在本机生效（非 Intel 核显+独显混合机型或未开启配置时为 false）。</summary>
+	public static bool SmartGpuSourceActive { get; set; }
+	/// <summary>当前展示侧是否为核显（仅在 SmartGpuSourceActive 为 true 时用于标签显示）。</summary>
+	public static bool SmartUsingIntegratedGpu { get; set; }
 
 	public static int cpuTemp;
 
@@ -312,6 +317,9 @@ public static class HardwareControl
 
 	/// <summary>本轮采样是否已由性能计数器给出实时频率（厂商报文不该覆盖它）。</summary>
 	private static bool cpuFreqLiveThisRound;
+
+	/// <summary>最近一次拿到有效 CPU 频率的时间戳（用于瞬时丢样时保持上一有效值，避免 UI 闪「—」）。</summary>
+	private static long _lastValidCpuFreqTick;
 
 	/// <summary>上次记录的频率来源，用于"换源才写日志"。</summary>
 	private static string _cpuFreqSource = "";
@@ -1766,9 +1774,10 @@ public static class HardwareControl
 				//  性能计数器（任务管理器同源）本轮已给值 ⇒ 保留它：
 				//   LHM 的 CPU 时钟在部分平台上是个不跟着负载走的固定值，盖上去就"卡住"了。
 			}
-			else if (lhmCpuClock.HasValue && lhmCpuClock.Value > 0f)
+			else if (lhmCpuClock.HasValue && lhmCpuClock.Value >= 200f)
 			{
 				cpuFrequency = (int)Math.Round(lhmCpuClock.Value);
+				_lastValidCpuFreqTick = Environment.TickCount64;
 				NoteCpuFreqSource("LHM", cpuFrequency);
 			}
 			else if (hw.CpuFrequency > 0)
@@ -2293,23 +2302,21 @@ public static class HardwareControl
 		// 由 Overlay 的 1000ms Timer 驱动（每次 Tick 都经 ReadSensorsOverlay → SampleLocalPower）。
 		TryStep(delegate
 		{
-			// 采样器等待新基线或读取失败时清空旧值，避免切换来源后沿用历史频率；
-			// 只有本轮真的拿到采样值才算已有实时值，否则让 LHM/厂商回退接管。
+			// 瞬时丢样（核休眠 / PDH 基线重建 / 异常值）不再把 cpuFrequency 清零：
+			// 保留最近 15 秒内的有效频率并标记本轮有值，避免主界面与悬浮窗在数值与「—」之间跳变。
 			cpuFreqLiveThisRound = false;
-			cpuFrequency = 0;
 			int? perfFreq = cpuFreqSampler?.Sample();
-			if (perfFreq.HasValue)
+			if (perfFreq.HasValue && perfFreq.Value > 0)
+			{
+				cpuFrequency = perfFreq.Value;
+				_lastValidCpuFreqTick = Environment.TickCount64;
+				cpuFreqLiveThisRound = true;
+				NoteCpuFreqSource(cpuFreqSampler?.SourceLabel ?? "CPU 频率", cpuFrequency);
+			}
+			else if (cpuFrequency > 0 && _lastValidCpuFreqTick > 0
+				&& Environment.TickCount64 - _lastValidCpuFreqTick < 15000)
 			{
 				cpuFreqLiveThisRound = true;
-				if (perfFreq.Value > 0)
-				{
-					cpuFrequency = perfFreq.Value;
-					NoteCpuFreqSource(cpuFreqSampler?.SourceLabel ?? "CPU 频率", cpuFrequency);
-				}
-				else
-				{
-					cpuFrequency = 0;
-				}
 			}
 		}, "cpu-freq-sample");
 		//  （当前设备：CPU/GPU 占用率显示不对）：CPU 占用率本地采样
@@ -2345,6 +2352,7 @@ public static class HardwareControl
 			}, "cpu-power-perfcounter-early", countsAsHealthFailure: false);
 		}
 		NvmlHelper.TelemetrySnapshot nvidia = NvmlHelper.ReadTelemetry();
+		_lastNvidiaTelemetry = nvidia;
 		bool preferIntegrated = !nvidia.Awake && (nvidia.Presence is DgpuPresence.Present or DgpuPresence.Disabled
 			|| Program.hw?.DgpuEverPresent == true);
 		if (preferIntegrated != _preferIntegratedGpu)
@@ -2412,9 +2420,10 @@ public static class HardwareControl
 		SampleLocalGpuUsage(nvidia, ip3Telemetry.GpuLoad);
 		ApplySensorPriority(lhmMonitor, ip3Telemetry, nvidia);
 		// 同上：性能计数器已给实时值就不再让 LHM 覆盖（调顺序会绕开上面的优先级判断）。
-		if (!cpuFreqLiveThisRound && num5.HasValue && num5.Value > 0f)
+		if (!cpuFreqLiveThisRound && num5.HasValue && num5.Value >= 200f)
 		{
 			cpuFrequency = (int)num5.Value;
+			_lastValidCpuFreqTick = Environment.TickCount64;
 			NoteCpuFreqSource("LHM", cpuFrequency);
 		}
 		float? gpuPowerViaNvml = nvidia.Power;
@@ -2870,6 +2879,9 @@ public static class HardwareControl
 
 	private static LocalSensorSnapshot CaptureLocalSnapshot()
 	{
+		bool? smartSource = SmartGpuArbiter.Apply(_lastNvidiaTelemetry);
+		SmartGpuSourceActive = smartSource.HasValue;
+		SmartUsingIntegratedGpu = smartSource ?? _preferIntegratedGpu;
 		TryGetLocalRam(out int ramUsage, out int ramUsedMb);
 		var ip3 = Program.hw is { UsesIp3Wmi: true } hw ? hw : null;
 		return new LocalSensorSnapshot(
@@ -2890,7 +2902,7 @@ public static class HardwareControl
 			vramUsedMb,
 			ramUsage,
 			ramUsedMb,
-			_preferIntegratedGpu);
+			(smartSource ?? _preferIntegratedGpu));
 	}
 
 	internal static void SampleLocalPower()
